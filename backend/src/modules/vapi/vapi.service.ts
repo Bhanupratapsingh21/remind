@@ -73,7 +73,7 @@ export class VapiService {
   /**
    * Build the prompt context for the dynamic reminder
    */
-  public static buildAssistantPrompt(params: OutboundCallParams): string {
+  public static buildAssistantPrompt(params: OutboundCallParams, hangUpTool = "endCall"): string {
     const local = getLocalTimeInfo(new Date(), params.timezone);
 
     return `
@@ -106,7 +106,7 @@ INSTRUCTIONS:
 
 ENDING THE CALL (calls are billed per minute, so never leave the line open):
 - When the reminder is handled, or the user says bye, thanks, okay, or otherwise wraps up, say one short closing line
-  that ends with the exact word "Goodbye!" and then immediately call the "endCall" function.
+  that ends with the exact word "Goodbye!" and then immediately call the "${hangUpTool}" function.
 - Never wait for the user to hang up. Never keep talking after "Goodbye!".
 - Only say the word "Goodbye" when you are ending the call.
 `.trim();

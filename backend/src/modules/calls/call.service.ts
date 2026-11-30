@@ -1,6 +1,7 @@
 import prisma from "../../config/db";
 import { ReminderService } from "../reminders/reminder.service";
 import { VapiService } from "../vapi/vapi.service";
+import { SpekoService, isSpekoCallId, toSessionId } from "../speko/speko.service";
 import { SchedulerService } from "../../queues/reminder.queue";
 import { ENV } from "../../config/env";
 import { redisClient } from "../../config/redis";
@@ -8,7 +9,10 @@ import { EmailService } from "../../services/email.service";
 
 /** The phone carrier (Vobiz) or Vapi's telephony refused or broke the call; not the user's fault */
 export function isCarrierFault(reason?: string | null): boolean {
-  return !!reason && /providerfault|sip-\d{3}|sip-outbound|insufficient|trunk/i.test(reason);
+  return (
+    !!reason &&
+    /providerfault|sip-\d{3}|sip-outbound|insufficient|trunk|carrier_rejected|sip_carrier|sip_dial_rejected/i.test(reason)
+  );
 }
 
 /**
@@ -180,7 +184,8 @@ export class CallService {
         `📞 [CallService] Initiating call for reminder "${reminder.title}" to ${recipientPhone} (Attempt #${attemptNumber}, try ${cycleAttempt}/${reminder.maxAttempts})`
       );
 
-      const vapiResponse = await VapiService.createOutboundCall({
+      const provider = SpekoService.isEnabledFor(reminder.userId) ? SpekoService : VapiService;
+      const vapiResponse = await provider.createOutboundCall({
         phoneNumber: recipientPhone,
         userId: reminder.userId,
         userName: reminder.user.name || "there",
@@ -368,7 +373,6 @@ export class CallService {
    * Reminders stuck in CALLING (webhook lost or never delivered): ask Vapi how the call ended.
    */
   public static async reconcileStuckCalls() {
-    if (VapiService.isMock) return;
 
     const stuck = await prisma.reminder.findMany({
       where: {
@@ -381,6 +385,12 @@ export class CallService {
     for (const reminder of stuck) {
       const attempt = reminder.attempts[0];
       if (!attempt?.vapiCallId || attempt.vapiCallId.startsWith("vapi_sim_")) continue;
+
+      if (isSpekoCallId(attempt.vapiCallId)) {
+        await this.reconcileSpekoCall(attempt.vapiCallId);
+        continue;
+      }
+      if (VapiService.isMock) continue;
 
       try {
         const call = await VapiService.getCall(attempt.vapiCallId);
@@ -407,6 +417,30 @@ export class CallService {
           error.response?.data || error.message
         );
       }
+    }
+  }
+
+  /** A Speko call whose report never arrived: read the call and close the attempt if it has ended */
+  private static async reconcileSpekoCall(callId: string) {
+    try {
+      const call = await SpekoService.getCall(toSessionId(callId));
+      if (!call.ended_at) return;
+
+      const report = call.report;
+      const status = SpekoService.mapOutcome(report?.outcome, report?.contact ? report.contact === "connected" : undefined);
+      console.log(`🧹 [CallService] Reconciling Speko call ${callId} (${report?.outcome ?? call.status}) -> ${status}`);
+
+      await this.handleCallCompletion({
+        vapiCallId: callId,
+        status,
+        duration: call.duration_seconds ?? 0,
+        transcript: SpekoService.formatTranscript(report?.transcript ?? call.transcript),
+        userResponse: report?.summary,
+        failureReason: status !== "COMPLETED" ? `speko:${report?.outcome ?? call.status}` : undefined,
+        endedAt: new Date(call.ended_at),
+      });
+    } catch (error: any) {
+      console.error(`❌ [CallService] Could not reconcile Speko call ${callId}:`, error.response?.data || error.message);
     }
   }
 

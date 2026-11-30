@@ -13,6 +13,8 @@ import { requestLogger } from "./middlewares/logger.middleware";
 import { ENV } from "./config/env";
 import { redisClient } from "./config/redis";
 import { VapiService } from "./modules/vapi/vapi.service";
+import { SpekoService } from "./modules/speko/speko.service";
+import { SpekoWebhookController, verifySpekoWebhook } from "./modules/speko/speko.webhook";
 
 /** "08065354620" or "918065354620" -> "+918065354620" (Indian numbers); other formats pass through */
 const toDisplayE164 = (raw: string): string | null => {
@@ -37,6 +39,10 @@ export const createApp = () => {
   );
   // Dodo signs the exact bytes it sends, so this route reads the raw body and must come before express.json()
   app.post("/api/webhooks/dodo", express.raw({ type: "*/*", limit: "1mb" }), BillingController.webhook);
+  // Speko signs the raw bytes too (Standard Webhooks); verifySpekoWebhook parses the JSON afterwards
+  const spekoRaw = express.raw({ type: "*/*", limit: "2mb" });
+  app.post("/api/webhooks/speko/tools", spekoRaw, verifySpekoWebhook, SpekoWebhookController.handleTool);
+  app.post("/api/webhooks/speko/events", spekoRaw, verifySpekoWebhook, SpekoWebhookController.handleEvent);
   app.use(express.json());
   app.use(cookieParser());
 
@@ -69,6 +75,8 @@ export const createApp = () => {
       redis,
       vapiMock: ENV.VAPI_MOCK_CALLS,
       vapi,
+      callProvider: ENV.CALL_PROVIDER,
+      ...(SpekoService.isConfigured ? { speko: SpekoService.setupStatus } : {}),
       billing,
     });
   });
