@@ -172,10 +172,23 @@ export class SpekoWebhookController {
         const endedAt = pick(report, "ended_at", "endedAt");
         const answeredAt = pick(report, "answered_at", "answeredAt");
 
+        // Duration drives free-test accounting (CONNECTED_CALL), so it must be right:
+        // zero when nobody talked, and read from the call itself if the report lacks it
+        let duration = Math.round(Number(pick(report, "duration_seconds", "durationSeconds")) || 0);
+        if (["NO_ANSWER", "BUSY", "FAILED"].includes(status)) {
+          duration = 0;
+        } else if (status === "COMPLETED" && !duration) {
+          try {
+            duration = Math.round((await SpekoService.getCall(sessionId)).duration_seconds || 0) || 1;
+          } catch {
+            duration = 1; // it connected; count it even if the length is unknown
+          }
+        }
+
         await CallService.handleCallCompletion({
           vapiCallId: callId,
           status,
-          duration: Math.round(Number(pick(report, "duration_seconds", "durationSeconds")) || 0),
+          duration,
           transcript: SpekoService.formatTranscript(pick(report, "transcript")),
           userResponse: pick(report, "summary"),
           failureReason:

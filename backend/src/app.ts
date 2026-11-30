@@ -76,7 +76,10 @@ export const createApp = () => {
       vapiMock: ENV.VAPI_MOCK_CALLS,
       vapi,
       callProvider: ENV.CALL_PROVIDER,
-      ...(SpekoService.isConfigured ? { speko: SpekoService.setupStatus } : {}),
+      // /health is public: report Speko's state but not the account balance
+      ...(SpekoService.isConfigured
+        ? { speko: { state: SpekoService.setupStatus.state, problems: SpekoService.setupStatus.problems } }
+        : {}),
       billing,
     });
   });

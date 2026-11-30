@@ -45,7 +45,8 @@ export const describeSpekoError = (error: unknown): string => {
 export class SpekoService {
   /** Whether this user's reminder calls go through Speko */
   public static isEnabledFor(userId: string): boolean {
-    if (!ENV.SPEKO_API_KEY || !ENV.SPEKO_AGENT_ID) return false;
+    // Without the webhook secret every tool call and report would be rejected, so stay on Vapi
+    if (!ENV.SPEKO_API_KEY || !ENV.SPEKO_AGENT_ID || !ENV.SPEKO_WEBHOOK_SECRET) return false;
     return ENV.CALL_PROVIDER === "speko" || ENV.SPEKO_USER_IDS.includes(userId);
   }
 
@@ -81,10 +82,9 @@ export class SpekoService {
     };
 
     try {
-      const { data } = await spekoHttp().post<VoiceDialResult>("/v1/sessions/phone", body, {
-        // A BullMQ retry of the same attempt must not ring the phone twice
-        headers: { "Idempotency-Key": `remind-${params.reminderId}-${params.attemptNumber}` },
-      });
+      // No Idempotency-Key: a FAILED attempt is redialled under the same number, and a replayed
+      // response (e.g. an old 402) would stop the phone from ringing. The attempt row prevents doubles.
+      const { data } = await spekoHttp().post<VoiceDialResult>("/v1/sessions/phone", body);
       console.log(`📞 [SpekoService] Dialing ${data.to} from ${data.from} (session ${data.sessionId})`);
       return { id: toSpekoCallId(data.sessionId), status: data.status, isMock: false };
     } catch (error) {

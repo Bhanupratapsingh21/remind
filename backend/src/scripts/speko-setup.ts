@@ -1,6 +1,7 @@
 /**
  * One-time Speko setup: creates (or reuses) the Remind agent, registers the reminder tools on it,
- * and subscribes our call webhook. Safe to re-run; it only adds what is missing.
+ * and subscribes our call webhook. Safe to re-run: existing tools and the webhook are updated so they
+ * all point at the current URLs and use the current secret.
  *
  *   npm run speko:setup
  *
@@ -8,7 +9,16 @@
  */
 import crypto from "crypto";
 import axios from "axios";
-import type { AgentRow, AgentToolRow, WebhookEndpoint } from "@spekoai/sdk";
+import type {
+  AgentCreateParams,
+  AgentRow,
+  AgentToolCreateParams,
+  AgentToolRow,
+  AgentToolUpdateParams,
+  WebhookEndpoint,
+  WebhookEndpointInput,
+  WebhookEndpointUpdate,
+} from "@spekoai/sdk";
 import { ENV } from "../config/env";
 import { VapiService } from "../modules/vapi/vapi.service";
 import { describeSpekoError } from "../modules/speko/speko.service";
@@ -29,7 +39,9 @@ async function main() {
   const eventsUrl = `${base}/api/webhooks/speko/events`;
 
   const secret = ENV.SPEKO_WEBHOOK_SECRET || crypto.randomBytes(16).toString("hex");
-  const newSecret = !ENV.SPEKO_WEBHOOK_SECRET;
+  if (!ENV.SPEKO_WEBHOOK_SECRET) {
+    console.log(`Generated a webhook secret. Save it now in backend/.env:\n  SPEKO_WEBHOOK_SECRET=${secret}\n`);
+  }
 
   // 1. Agent. The per-call prompt replaces this one; it only has to be valid.
   let agent: AgentRow;
@@ -37,60 +49,62 @@ async function main() {
     agent = (await http.get<AgentRow>(`/v1/agents/${ENV.SPEKO_AGENT_ID}`)).data;
     console.log(`Using agent ${agent.id} (${agent.name})`);
   } else {
-    agent = (
-      await http.post<AgentRow>("/v1/agents", {
-        name: "Remind reminder caller",
-        systemPrompt:
-          "You call people to remind them about a task they scheduled. Keep it short, use the reminder tools, then say Goodbye and end the call.",
-        intent: { language: ENV.SPEKO_LANGUAGE, optimizeFor: "latency" },
-        maxDurationSeconds: 240,
-      })
-    ).data;
-    console.log(`Created agent ${agent.id}`);
+    const params: AgentCreateParams = {
+      name: "Remind reminder caller",
+      systemPrompt:
+        "You call people to remind them about a task they scheduled. Keep it short, use the reminder tools, then say Goodbye and end the call.",
+      intent: { language: ENV.SPEKO_LANGUAGE, optimizeFor: "latency" },
+      maxDurationSeconds: 240,
+    };
+    agent = (await http.post<AgentRow>("/v1/agents", params)).data;
+    console.log(`Created agent. Save it now in backend/.env:\n  SPEKO_AGENT_ID=${agent.id}\n`);
   }
 
   // 2. Tools: the same five tools as the Vapi assistant, answered by /api/webhooks/speko/tools
-  const existing = (await http.get<AgentToolRow[] | { tools: AgentToolRow[] }>(`/v1/agents/${agent.id}/tools`)).data;
-  const existingNames = new Set((Array.isArray(existing) ? existing : existing.tools || []).map((t: any) => t.name));
+  const existing = (await http.get<AgentToolRow[]>(`/v1/agents/${agent.id}/tools`)).data;
   for (const { function: fn } of VapiService.getToolDefinitions()) {
-    if (existingNames.has(fn.name)) {
-      console.log(`Tool ${fn.name} already registered`);
-      continue;
+    const source = { kind: "webhook" as const, url: toolsUrl, secret, timeoutMs: 4000 };
+    const current = existing.find((t) => t.name === fn.name);
+    if (current) {
+      const update: AgentToolUpdateParams = { description: fn.description, parameters: fn.parameters, source };
+      await http.patch(`/v1/agents/${agent.id}/tools/${current.id}`, update);
+      console.log(`Updated tool ${fn.name}`);
+    } else {
+      const create: AgentToolCreateParams = {
+        name: fn.name,
+        description: fn.description,
+        parameters: fn.parameters,
+        source,
+      };
+      await http.post(`/v1/agents/${agent.id}/tools`, create);
+      console.log(`Registered tool ${fn.name}`);
     }
-    await http.post(`/v1/agents/${agent.id}/tools`, {
-      name: fn.name,
-      description: fn.description,
-      parameters: fn.parameters,
-      source: { kind: "webhook", url: toolsUrl, secret, timeoutMs: 4000 },
-    });
-    console.log(`Registered tool ${fn.name}`);
   }
 
   // 3. Call webhook (status + end-of-call report) for this agent, signed with the same secret
-  const hooks = (await http.get<WebhookEndpoint[] | { webhooks: WebhookEndpoint[] }>("/v1/webhooks")).data;
-  const hookList = Array.isArray(hooks) ? hooks : hooks.webhooks || [];
-  if (hookList.some((h) => h.url === eventsUrl)) {
-    console.log(`Webhook ${eventsUrl} already subscribed`);
+  const hooks = (await http.get<{ data: WebhookEndpoint[] }>("/v1/webhooks")).data.data || [];
+  const hook = hooks.find((h) => h.url === eventsUrl);
+  const hookFields: WebhookEndpointUpdate & Pick<WebhookEndpointInput, "events"> = {
+    events: ["call.status", "call.report"],
+    allAgents: false,
+    agentIds: [agent.id],
+    signingSecretSource: "custom",
+    signingSecret: secret,
+  };
+  if (hook) {
+    await http.patch(`/v1/webhooks/${hook.id}`, hookFields);
+    console.log(`Updated webhook ${eventsUrl}`);
   } else {
-    await http.post("/v1/webhooks", {
-      name: "Remind call events",
-      url: eventsUrl,
-      events: ["call.status", "call.report"],
-      allAgents: false,
-      agentIds: [agent.id],
-      signingSecretSource: "custom",
-      signingSecret: secret,
-    });
+    const { authHeaders: _unused, ...fields } = hookFields;
+    const create: WebhookEndpointInput = { ...fields, name: "Remind call events", url: eventsUrl };
+    await http.post("/v1/webhooks", create);
     console.log(`Subscribed ${eventsUrl} to call.status and call.report`);
   }
 
-  console.log("\nAdd these to backend/.env (and to the server's environment):\n");
-  console.log(`SPEKO_AGENT_ID=${agent.id}`);
-  if (newSecret) console.log(`SPEKO_WEBHOOK_SECRET=${secret}`);
-  console.log(`# then either CALL_PROVIDER=speko, or SPEKO_USER_IDS=<your user id> to try it on one account`);
-  if (newSecret) {
-    console.log("\nThe secret above was just generated and registered with Speko; save it now.");
-  }
+  console.log("\nDone. Make sure backend/.env (and the server's environment) has:");
+  console.log(`  SPEKO_AGENT_ID=${agent.id}`);
+  console.log(`  SPEKO_WEBHOOK_SECRET=<the secret above>`);
+  console.log(`  and either CALL_PROVIDER=speko, or SPEKO_USER_IDS=<your user id> to try it on one account`);
 }
 
 main().catch((error) => {
