@@ -4,6 +4,7 @@
  *
  *   npm run speko:call -- +919876543210            (English, Indian accent)
  *   npm run speko:call -- +919876543210 hinglish   (Hinglish)
+ *   npm run speko:call -- +919876543210 desimom    (Desi Mom wake-up call, the real prompt)
  *
  * Needs SPEKO_API_KEY. Uses SPEKO_AGENT_ID when set, otherwise lets Speko pick the stack.
  */
@@ -12,6 +13,7 @@ import type { OrganizationBalance, VoiceDialParams, VoiceDialResult } from "@spe
 import { ENV } from "../config/env";
 import { describeSpekoError } from "../modules/speko/speko.service";
 import { SpekoService } from "../modules/speko/speko.service";
+import { VapiService } from "../modules/vapi/vapi.service";
 import { TONE_INSTRUCTIONS, firstMessageFor, resolveTone } from "../modules/vapi/voices";
 
 const http = axios.create({
@@ -33,18 +35,36 @@ async function main() {
     to,
     ...(ENV.SPEKO_AGENT_ID ? { agentId: ENV.SPEKO_AGENT_ID } : {}),
     intent: { language: SpekoService.languageFor(tone), optimizeFor: "latency" },
-    systemPrompt: [
+    systemPrompt: tone === "desimom"
+      ? VapiService.buildAssistantPrompt(
+          {
+            phoneNumber: to,
+            userId: "test",
+            userName: "Beta",
+            reminderId: "test",
+            title: "subah 7 baje uthna aur gym jaana",
+            priority: "HIGH",
+            attemptNumber: 1,
+            timezone: ENV.APP_TIMEZONE,
+            tone,
+          },
+          "end_call"
+        ) + "\n\nThis is a test call: tools may fail; if one does, just carry on and end the call warmly."
+      : [
       "You are Remind, an AI that phones people to remind them about tasks. This is a short test call.",
       "Tell the person this is a test of Remind's new voice, ask how it sounds, chat for a moment,",
       'then say a short line ending with "Goodbye!" and call the end_call tool.',
       `Speaking style: ${TONE_INSTRUCTIONS[tone]}`,
     ].join(" "),
-    firstMessage: firstMessageFor(tone, "there", "testing Remind's new voice"),
+    firstMessage:
+      tone === "desimom"
+        ? firstMessageFor(tone, "Beta", "subah 7 baje uthna aur gym jaana")
+        : firstMessageFor(tone, "there", "testing Remind's new voice"),
     timezone: ENV.APP_TIMEZONE,
     maxDurationSeconds: 120,
     metadata: { purpose: "remind-test-call" },
     ...(ENV.SPEKO_FROM_NUMBER ? { from: ENV.SPEKO_FROM_NUMBER } : {}),
-    ...(ENV.SPEKO_VOICE ? { voice: ENV.SPEKO_VOICE } : {}),
+    ...(SpekoService.voiceFor(tone) ? { voice: SpekoService.voiceFor(tone) } : {}),
   };
 
   const { data } = await http.post<VoiceDialResult>("/v1/sessions/phone", body);

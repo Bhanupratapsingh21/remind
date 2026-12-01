@@ -76,6 +76,8 @@ export const ENV = {
   SPEKO_FROM_NUMBER: process.env.SPEKO_FROM_NUMBER || "",
   // Speko voice id (from GET /v1/tts/voices). Empty: the agent's default voice
   SPEKO_VOICE: process.env.SPEKO_VOICE || "",
+  // Optional separate voice for the Desi Mom style (a warm Indian female voice)
+  SPEKO_DESIMOM_VOICE: process.env.SPEKO_DESIMOM_VOICE || "",
   SPEKO_LANGUAGE: process.env.SPEKO_LANGUAGE || "en-IN",
   // Language for the Hinglish call style
   SPEKO_HINGLISH_LANGUAGE: process.env.SPEKO_HINGLISH_LANGUAGE || "hi-IN",

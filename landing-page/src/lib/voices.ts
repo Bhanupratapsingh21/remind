@@ -30,7 +30,7 @@ export function findVoice(id?: string | null): VoiceOption {
 }
 
 export interface ToneOption {
-  id: "friendly" | "professional" | "disciplined" | "gentle" | "hinglish";
+  id: "friendly" | "professional" | "disciplined" | "gentle" | "hinglish" | "desimom";
   label: string;
   description: string;
   /** What the agent opens with in this style (matches backend firstMessageFor) */
@@ -67,6 +67,12 @@ export const TONES: ToneOption[] = [
     label: "Hinglish",
     description: "A natural Hindi-English mix; reply however you like",
     example: "Hi Aarav! Aapka reminder hai: doctor ki appointment. Kya aap abhi kar rahe ho?",
+  },
+  {
+    id: "desimom",
+    label: "Desi Mom",
+    description: "Strict, loving Mummy in Hinglish; wants proof before she believes you",
+    example: "Aarav beta! Uth gaye ki nahi? Gym ka time ho gaya hai. Mummy ko jhooth mat bolna, haan!",
   },
 ];
 

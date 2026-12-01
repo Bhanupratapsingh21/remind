@@ -27,7 +27,7 @@ export function resolveVoice(name?: string | null): VoiceId {
   return DEFAULT_VOICE;
 }
 
-export const TONES = ["friendly", "professional", "disciplined", "gentle", "hinglish"] as const;
+export const TONES = ["friendly", "professional", "disciplined", "gentle", "hinglish", "desimom"] as const;
 export type Tone = (typeof TONES)[number];
 export const DEFAULT_TONE: Tone = "friendly";
 
@@ -44,9 +44,25 @@ export const TONE_INSTRUCTIONS: Record<Tone, string> = {
   gentle: "Sound calm, soft and patient. Slow down, be reassuring, never pushy.",
   hinglish:
     "Speak natural Hinglish: a casual mix of Hindi and English the way people talk in Indian cities, written in Roman script (for example: \"Haan ji, aapka reminder hai. Kya aap abhi kar rahe ho?\"). Understand the user whether they reply in Hindi, English or a mix. Keep tool calls and their arguments in English.",
+  desimom:
+    "You are a loving but very strict Indian mom (\"Mummy\"). Speak natural Hinglish in Roman script, warm and dramatic: \"Beta\", \"haan haan, sab pata hai mujhe\", \"Sharma ji ka beta toh kab ka utth gaya\". Tease and guilt-trip playfully, see through excuses, but never insult, swear or get mean; you are funny and affectionate. Short sentences, this is a phone call. Keep tool calls and their arguments in English.",
 };
 
-export function firstMessageFor(tone: Tone, userName: string, title: string): string {
+/** Styles spoken in Hindi-English; they need a code-switching transcriber and a Hindi language on Speko */
+export const isHinglishTone = (tone: Tone) => tone === "hinglish" || tone === "desimom";
+
+/** A style that always uses one voice, whatever the user picked (Mummy is never a male American voice) */
+export const PINNED_VOICE: Partial<Record<Tone, VoiceId>> = { desimom: "Naina" };
+
+export function firstMessageFor(tone: Tone, userName: string, title: string, senderName?: string): string {
+  if (tone === "desimom") {
+    return senderName
+      ? `Hello ${userName} beta! Main Remind ki AI Mummy bol rahi hoon, ${senderName} ne bheja hai mujhe. ${title} ka time ho gaya hai, pata hai na?`
+      : `${userName} beta! Uth gaye ki nahi? ${title} ka time ho gaya hai. Mummy ko jhooth mat bolna, haan!`;
+  }
+  if (senderName) {
+    return `Hi ${userName}, this is Remind, an AI assistant. ${senderName} asked me to remind you: ${title}. Are you on it?`;
+  }
   if (tone === "hinglish") return `Hi ${userName}! Aapka reminder hai: ${title}. Kya aap abhi kar rahe ho?`;
   if (tone === "professional") return `Hello ${userName}, this is your scheduled reminder: ${title}. Are you on it now?`;
   if (tone === "disciplined") return `${userName}, it's time: ${title}. Are you doing it right now?`;
@@ -54,7 +70,7 @@ export function firstMessageFor(tone: Tone, userName: string, title: string): st
   return `Hey ${userName}, this is your reminder for: ${title}. Are you taking care of it now?`;
 }
 
-/** Hinglish needs a transcriber that follows Hindi-English code switching; others use Vapi's default */
+/** Hinglish styles need a transcriber that follows Hindi-English code switching; others use Vapi's default */
 export function transcriberFor(tone: Tone) {
-  return tone === "hinglish" ? { provider: "deepgram", model: "nova-3", language: "multi" } : undefined;
+  return isHinglishTone(tone) ? { provider: "deepgram", model: "nova-3", language: "multi" } : undefined;
 }

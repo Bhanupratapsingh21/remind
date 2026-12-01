@@ -8,7 +8,7 @@ import type {
 } from "@spekoai/sdk";
 import { ENV } from "../../config/env";
 import { OutboundCallParams, VapiCallResponse, VapiService } from "../vapi/vapi.service";
-import { firstMessageFor, resolveTone } from "../vapi/voices";
+import { firstMessageFor, isHinglishTone, resolveTone } from "../vapi/voices";
 
 /**
  * Speko session IDs are stored in ReminderAttempt.vapiCallId with this prefix, so the rest of the
@@ -54,8 +54,13 @@ export class SpekoService {
     return ENV.CALL_PROVIDER === "speko" || ENV.SPEKO_USER_IDS.length > 0;
   }
 
+  /** Speko voice for a call style: Desi Mom can have her own voice (SPEKO_DESIMOM_VOICE) */
+  public static voiceFor(tone?: string | null): string {
+    return (resolveTone(tone) === "desimom" && ENV.SPEKO_DESIMOM_VOICE) || ENV.SPEKO_VOICE;
+  }
+
   public static languageFor(tone?: string | null): string {
-    return resolveTone(tone) === "hinglish" ? ENV.SPEKO_HINGLISH_LANGUAGE : ENV.SPEKO_LANGUAGE;
+    return isHinglishTone(resolveTone(tone)) ? ENV.SPEKO_HINGLISH_LANGUAGE : ENV.SPEKO_LANGUAGE;
   }
 
   /**
@@ -69,7 +74,7 @@ export class SpekoService {
       agentId: ENV.SPEKO_AGENT_ID,
       intent: { language: this.languageFor(tone), optimizeFor: "latency" },
       systemPrompt: VapiService.buildAssistantPrompt(params, "end_call"),
-      firstMessage: firstMessageFor(tone, params.userName, params.title),
+      firstMessage: firstMessageFor(tone, params.userName, params.title, params.senderName || undefined),
       timezone: params.timezone,
       maxDurationSeconds: MAX_CALL_SECONDS,
       metadata: {
@@ -78,7 +83,7 @@ export class SpekoService {
         attemptNumber: params.attemptNumber,
       },
       ...(ENV.SPEKO_FROM_NUMBER ? { from: ENV.SPEKO_FROM_NUMBER } : {}),
-      ...(ENV.SPEKO_VOICE ? { voice: ENV.SPEKO_VOICE } : {}),
+      ...(this.voiceFor(tone) ? { voice: this.voiceFor(tone) } : {}),
     };
 
     try {

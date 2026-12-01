@@ -1,7 +1,7 @@
 import axios from "axios";
 import { ENV } from "../../config/env";
 import { getLocalTimeInfo } from "../../utils/timezone.utils";
-import { VOICES, resolveVoice, resolveTone, TONE_INSTRUCTIONS, firstMessageFor, transcriberFor } from "./voices";
+import { VOICES, PINNED_VOICE, resolveVoice, resolveTone, TONE_INSTRUCTIONS, firstMessageFor, transcriberFor } from "./voices";
 
 export interface OutboundCallParams {
   phoneNumber: string;
@@ -15,7 +15,18 @@ export interface OutboundCallParams {
   timezone: string;
   voicePersona?: string | null;
   tone?: string | null;
+  /** Friend reminder: the account holder who asked Remind to call this person */
+  senderName?: string | null;
 }
+
+/** The site name the agent says out loud, e.g. "remind.app" (from CLIENT_URL) */
+export const siteName = (): string => {
+  try {
+    return new URL(ENV.CLIENT_URL).hostname.replace(/^www\./, "");
+  } catch {
+    return "our website";
+  }
+};
 
 export interface VapiCallResponse {
   id: string;
@@ -53,8 +64,8 @@ export class VapiService {
     return ENV.VAPI_MOCK_CALLS || !ENV.VAPI_API_KEY;
   }
 
-  public static getVoiceConfig(persona?: string | null) {
-    return { ...VOICES[resolveVoice(persona)] };
+  public static getVoiceConfig(persona?: string | null, tone?: string | null) {
+    return { ...VOICES[PINNED_VOICE[resolveTone(tone)] || resolveVoice(persona)] };
   }
 
   /**
@@ -71,43 +82,88 @@ export class VapiService {
   }
 
   /**
-   * Build the prompt context for the dynamic reminder
+   * Build the prompt for a reminder call. `hangUpTool` is the provider's end-call function name.
+   * Friend reminders (senderName set) call someone who never signed up, on the sender's behalf.
    */
   public static buildAssistantPrompt(params: OutboundCallParams, hangUpTool = "endCall"): string {
     const local = getLocalTimeInfo(new Date(), params.timezone);
+    const tone = resolveTone(params.tone);
+    const friend = params.senderName;
+    const site = siteName();
 
-    return `
-You are the AI Voice Accountability and Reminder Assistant for ${params.userName}.
-You are calling to remind them about an important scheduled task.
+    const who = friend
+      ? `You are Remind's AI caller. ${friend} (a friend of ${params.userName}) asked Remind to call ${params.userName}
+and make sure they do a task. ${params.userName} did not sign up for Remind themselves; they accepted ${friend}'s invite.`
+      : `You are the AI Voice Accountability and Reminder Assistant for ${params.userName}.
+You are calling to remind them about an important scheduled task.`;
 
-CONTEXT:
-- User Name: ${params.userName}
-- Task Title: ${params.title}
-- Description: ${params.description || "No additional description provided."}
-- Priority: ${params.priority}
-- Attempt: #${params.attemptNumber}
-- User's timezone: ${params.timezone}
-- User's current local date and time: ${local.dateStr} ${local.timeStr}
+    const friendRules = friend
+      ? `
+FRIEND CALL RULES:
+- Make clear early that you are an AI calling because ${friend} asked you to.
+- If they say they don't know ${friend}, didn't agree to this, or don't want these calls: apologise, call
+  "cancel_reminder", say a short goodbye and end the call.
+- Never use "create_reminder" on this call.
+- In your closing line, mention once and briefly that ${friend} sent this call with Remind and they can get their own
+  reminder calls at ${site}.`
+      : "";
 
-INSTRUCTIONS:
-1. Greet the user warmly and state clearly why you are calling.
-   Example: "Hey ${params.userName}, this is your reminder to ${params.title}. Are you taking care of it now?"
-2. Listen carefully to what they say:
+    // Mummy asks for proof; the sum is fixed here so the model can check the answer
+    const a = 3 + Math.floor(Math.random() * 7);
+    const b = 3 + Math.floor(Math.random() * 7);
+    const handling =
+      tone === "desimom"
+        ? `2. Mummy needs proof, not "haan haan". Before you believe they are up and doing it, ask them a quick sum:
+   "Accha, batao ${a} into ${b} kitna hota hai?" The answer is ${a * b}.
+   - Right answer AND they say they're doing it: praise them dramatically, then call "complete_reminder".
+   - Wrong answer or sleepy mumbling: tease them and ask the same sum once more.
+   - If they ask for more time, guilt-trip once ("Sharma ji ka beta..."), then allow it: call "snooze_reminder"
+     with minutes 5 (or what they asked, at most 15).
+   - If they keep refusing after two pushes, call "snooze_reminder" with minutes 5 and tell them Mummy will call again.
+   - If they want to drop the task entirely: act disappointed, then call "cancel_reminder".
+   - If they ask what this is about: give the task details from the description.${friend ? "" : `
+   - If they want a new reminder: call "create_reminder".`}
+3. The whole call must stay under about 2 minutes. Keep every line short and punchy.`
+        : `2. Listen carefully to what they say:
    - If they say they finished or are done: Call the "complete_reminder" tool.
    - If they ask to be reminded later (e.g. "in 30 minutes", "tomorrow at 9 AM", "call me back"): Call the "snooze_reminder" tool.
      Prefer "minutes" for relative requests. For a clock time, pass "newScheduledAt" as an ISO-8601 timestamp
      in the user's timezone WITH its UTC offset, worked out from the user's current local time above.
    - If they want to drop or cancel this task: Call the "cancel_reminder" tool.
-   - If they ask what this reminder is about: Provide details using the task description.
-   - If they want to create a new reminder (e.g. "Remind me to call Rahul tomorrow"): Call the "create_reminder" tool.
-3. Be concise, polite, accountability-driven, and natural. Keep responses brief since this is a phone call.
-   Speaking style: ${TONE_INSTRUCTIONS[resolveTone(params.tone)]}
+   - If they ask what this reminder is about: Provide details using the task description.${friend ? "" : `
+   - If they want to create a new reminder (e.g. "Remind me to call Rahul tomorrow"): Call the "create_reminder" tool.`}
+3. Be concise, polite, accountability-driven, and natural. Keep responses brief since this is a phone call.`;
+
+    const ending =
+      tone === "desimom"
+        ? `- When the reminder is handled (a tool succeeded) or they say bye, say one short loving closing line that ends
+  with the exact word "Goodbye!" and then immediately call the "${hangUpTool}" function.
+- "Okay" or "haan" alone does not end the call while Mummy is still waiting for her answer.`
+        : `- When the reminder is handled, or the user says bye, thanks, okay, or otherwise wraps up, say one short closing line
+  that ends with the exact word "Goodbye!" and then immediately call the "${hangUpTool}" function.`;
+
+    return `
+${who}
+
+CONTEXT:
+- Person you are calling: ${params.userName}
+- Task Title: ${params.title}
+- Description: ${params.description || "No additional description provided."}
+- Priority: ${params.priority}
+- Attempt: #${params.attemptNumber}
+- Their timezone: ${params.timezone}
+- Their current local date and time: ${local.dateStr} ${local.timeStr}
+
+INSTRUCTIONS:
+1. Greet them and state clearly why you are calling.
+${handling}
+   Speaking style: ${TONE_INSTRUCTIONS[tone]}
 4. After the matching tool succeeds, confirm briefly and end the call.
+${friendRules}
 
 ENDING THE CALL (calls are billed per minute, so never leave the line open):
-- When the reminder is handled, or the user says bye, thanks, okay, or otherwise wraps up, say one short closing line
-  that ends with the exact word "Goodbye!" and then immediately call the "${hangUpTool}" function.
-- Never wait for the user to hang up. Never keep talking after "Goodbye!".
+${ending}
+- Never wait for them to hang up. Never keep talking after "Goodbye!".
 - Only say the word "Goodbye" when you are ending the call.
 `.trim();
   }
@@ -244,7 +300,7 @@ ENDING THE CALL (calls are billed per minute, so never leave the line open):
           timezone: params.timezone,
           localTime: `${local.dateStr} ${local.timeStr}`,
         },
-        voice: this.getVoiceConfig(params.voicePersona),
+        voice: this.getVoiceConfig(params.voicePersona, params.tone),
         ...CALL_LIMITS,
         server,
         metadata,
@@ -264,9 +320,9 @@ ENDING THE CALL (calls are billed per minute, so never leave the line open):
           ],
           tools: this.getToolDefinitions(),
         },
-        voice: this.getVoiceConfig(params.voicePersona),
+        voice: this.getVoiceConfig(params.voicePersona, params.tone),
         ...(transcriberFor(resolveTone(params.tone)) ? { transcriber: transcriberFor(resolveTone(params.tone)) } : {}),
-        firstMessage: firstMessageFor(resolveTone(params.tone), params.userName, params.title),
+        firstMessage: firstMessageFor(resolveTone(params.tone), params.userName, params.title, params.senderName || undefined),
         ...CALL_LIMITS,
         server,
         metadata,
