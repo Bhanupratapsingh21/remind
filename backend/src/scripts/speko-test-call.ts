@@ -72,7 +72,8 @@ async function main() {
   console.log(`Dialing ${data.to} from ${data.from}: session ${data.sessionId} (${data.status})`);
 }
 
-main().catch((error) => {
+// Exit as soon as the dial is placed: the Redis client (unused here) would otherwise keep the process alive
+main().then(() => process.exit(0)).catch((error) => {
   console.error("Test call failed:", error.response ? describeSpekoError(error) : error.message);
   if (error.response?.data?.code === "DESTINATION_REQUIRES_CARD") {
     console.error("Speko needs a one-time top-up (from $5) before calling numbers outside the US/Canada.");

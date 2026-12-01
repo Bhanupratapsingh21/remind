@@ -168,6 +168,8 @@ ${friendRules}
 ENDING THE CALL (calls are billed per minute, so never leave the line open):
 ${ending}
 - Never wait for them to hang up. Never keep talking after "Goodbye!".
+- Everything you write is read aloud by a voice: only write words to be spoken. Never write stage directions,
+  actions or sound effects such as "(sighs)", "*laughs*" or "[pause]"; say a word like "Hmm" or "Uff" instead.
 - Only say the word "Goodbye" when you are ending the call.
 `.trim();
   }
