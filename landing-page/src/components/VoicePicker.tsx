@@ -2,12 +2,23 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Pause, Play } from "lucide-react";
-import { VOICES, findVoice, playSample } from "@/lib/voices";
+import { findTone, findVoice, playSample, voicesFor } from "@/lib/voices";
 
 /**
- * Pick a voice and hear its real sample. `value` may be a legacy name (Elena…); it is shown as its new voice.
+ * Pick a voice and hear its real sample. `value` may be a legacy name (Naina…); it is shown as its new voice.
+ * With `tone`, only voices that fit the character are offered (Mummy never gets a male voice).
  */
-export function VoicePicker({ value, onChange }: { value?: string | null; onChange: (id: string) => void }) {
+export function VoicePicker({
+  value,
+  onChange,
+  tone,
+}: {
+  value?: string | null;
+  onChange: (id: string) => void;
+  tone?: string | null;
+}) {
+  const options = tone ? voicesFor(tone) : voicesFor(null);
+  const character = tone ? findTone(tone) : null;
   const selected = findVoice(value).id;
   const [playing, setPlaying] = useState<string | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
@@ -24,8 +35,14 @@ export function VoicePicker({ value, onChange }: { value?: string | null; onChan
   };
 
   return (
+    <div>
+    {character && character.gender !== "any" && (
+      <p className="mb-2 text-[11px] text-zinc-500">
+        {character.label} uses a {character.gender} voice.
+      </p>
+    )}
     <div role="radiogroup" aria-label="Voice" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {VOICES.map((v) => {
+      {options.map((v) => {
         const isSelected = selected === v.id;
         const isPlaying = playing === v.id;
         return (
@@ -63,6 +80,7 @@ export function VoicePicker({ value, onChange }: { value?: string | null; onChan
           </div>
         );
       })}
+    </div>
     </div>
   );
 }

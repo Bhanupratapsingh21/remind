@@ -4,10 +4,12 @@ import React, { useEffect, useState } from "react";
 import { Check, Copy, PhoneIncoming, UserPlus } from "lucide-react";
 import api from "@/lib/api";
 
-/** "+918065354620" -> "+91 80653 54620" */
+/** "+918065354620" -> "+91 80653 54620", "+14808639206" -> "+1 480 863 9206" */
 function pretty(e164: string): string {
-  const m = e164.match(/^\+91(\d{5})(\d{5})$/);
-  return m ? `+91 ${m[1]} ${m[2]}` : e164;
+  const india = e164.match(/^\+91(\d{5})(\d{5})$/);
+  if (india) return `+91 ${india[1]} ${india[2]}`;
+  const nanp = e164.match(/^\+1(\d{3})(\d{3})(\d{4})$/);
+  return nanp ? `+1 ${nanp[1]} ${nanp[2]} ${nanp[3]}` : e164;
 }
 
 /** A contact card phones open straight into "Add contact" */
@@ -84,6 +86,7 @@ export function CallerIdCard() {
             </p>
             <p className="mt-0.5 text-xs text-emerald-900/70">
               Save it as &ldquo;{name}&rdquo; so you always pick up, and please don&apos;t mark it as spam.
+              {number.startsWith("+1") && " It shows as a US number; that's expected."}
             </p>
           </div>
         </div>

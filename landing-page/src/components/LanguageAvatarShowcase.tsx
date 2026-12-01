@@ -49,7 +49,7 @@ export function LanguageAvatarShowcase() {
           </p>
 
           {/* Voices */}
-          <div className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-2 sm:grid-cols-5">
+          <div className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-2 sm:grid-cols-4">
             {VOICES.map((v) => {
               const selected = voice.id === v.id;
               const playing = playingId === v.id;
@@ -125,14 +125,14 @@ export function LanguageAvatarShowcase() {
                     active ? "bg-white font-medium text-zinc-950 shadow-sm" : "text-zinc-500 hover:text-zinc-900"
                   }`}
                 >
-                  {t.label}
+                  {t.emoji} {t.label}
                 </button>
               );
             })}
           </div>
           <p className="mt-3 text-[13px] text-zinc-500">{tone.description}</p>
 
-          <p className="mt-10 text-[14px] text-zinc-600">5 voices · 5 call styles · English, Hindi or a mix</p>
+          <p className="mt-10 text-[14px] text-zinc-600">7 voices · 8 characters · English, Hindi or a mix</p>
           <p className="mt-1 text-[12px] text-zinc-400">Every voice and style is included on every plan. Change them anytime in Settings.</p>
         </Reveal>
       </div>

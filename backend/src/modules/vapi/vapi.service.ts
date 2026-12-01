@@ -1,7 +1,7 @@
 import axios from "axios";
 import { ENV } from "../../config/env";
 import { getLocalTimeInfo } from "../../utils/timezone.utils";
-import { VOICES, PINNED_VOICE, resolveVoice, resolveTone, TONE_INSTRUCTIONS, firstMessageFor, transcriberFor } from "./voices";
+import { CHARACTERS, VOICES, voiceForCall, resolveTone, TONE_INSTRUCTIONS, firstMessageFor, firstNameOf, transcriberFor } from "./voices";
 
 export interface OutboundCallParams {
   phoneNumber: string;
@@ -65,7 +65,7 @@ export class VapiService {
   }
 
   public static getVoiceConfig(persona?: string | null, tone?: string | null) {
-    return { ...VOICES[PINNED_VOICE[resolveTone(tone)] || resolveVoice(persona)] };
+    return { provider: "vapi", voiceId: VOICES[voiceForCall(persona, tone)].vapi };
   }
 
   /**
@@ -88,7 +88,10 @@ export class VapiService {
   public static buildAssistantPrompt(params: OutboundCallParams, hangUpTool = "endCall"): string {
     const local = getLocalTimeInfo(new Date(), params.timezone);
     const tone = resolveTone(params.tone);
-    const friend = params.senderName;
+    const proof = CHARACTERS[tone].proof;
+    // First names only: "Bhanu beta", not "Bhanu Pratap Singh beta"
+    params = { ...params, userName: firstNameOf(params.userName) || "there" };
+    const friend = params.senderName ? firstNameOf(params.senderName) : undefined;
     const site = siteName();
 
     const who = friend
@@ -108,19 +111,19 @@ FRIEND CALL RULES:
   reminder calls at ${site}.`
       : "";
 
-    // Mummy asks for proof; the sum is fixed here so the model can check the answer
+    // Strict family characters ask for proof; the sum is fixed here so the model can check the answer
     const a = 3 + Math.floor(Math.random() * 7);
     const b = 3 + Math.floor(Math.random() * 7);
     const handling =
-      tone === "desimom"
-        ? `2. Mummy needs proof, not "haan haan". Before you believe they are up and doing it, ask them a quick sum:
+      proof
+        ? `2. You need proof, not "haan haan". Before you believe they are up and doing it, ask them a quick sum:
    "Accha, batao ${a} into ${b} kitna hota hai?" The answer is ${a * b}.
    - Right answer AND they say they're doing it: praise them dramatically, then call "complete_reminder".
    - Wrong answer or sleepy mumbling: tease them and ask the same sum once more.
-   - If they ask for more time, guilt-trip once ("Sharma ji ka beta..."), then allow it: call "snooze_reminder"
+   - If they ask for more time, guilt-trip once in your character's way, then allow it: call "snooze_reminder"
      with minutes 5 (or what they asked, at most 15).${friend ? `
    - If they keep refusing after two pushes, don't push further: say a loving, disappointed goodbye and end the call.` : `
-   - If they keep refusing after two pushes, call "snooze_reminder" with minutes 5 and tell them Mummy will call again.`}
+   - If they keep refusing after two pushes, call "snooze_reminder" with minutes 5 and tell them you will call again.`}
    - If they want to drop the task entirely: act disappointed, then call "cancel_reminder".
    - If they ask what this is about: give the task details from the description.${friend ? "" : `
    - If they want a new reminder: call "create_reminder".`}
@@ -136,10 +139,10 @@ FRIEND CALL RULES:
 3. Be concise, polite, accountability-driven, and natural. Keep responses brief since this is a phone call.`;
 
     const ending =
-      tone === "desimom"
-        ? `- When the reminder is handled (a tool succeeded) or they say bye, say one short loving closing line that ends
+      proof
+        ? `- When the reminder is handled (a tool succeeded) or they say bye, say one short in-character closing line that ends
   with the exact word "Goodbye!" and then immediately call the "${hangUpTool}" function.
-- "Okay" or "haan" alone does not end the call while Mummy is still waiting for her answer.`
+- "Okay" or "haan" alone does not end the call while you are still waiting for the answer to your sum.`
         : `- When the reminder is handled, or the user says bye, thanks, okay, or otherwise wraps up, say one short closing line
   that ends with the exact word "Goodbye!" and then immediately call the "${hangUpTool}" function.`;
 

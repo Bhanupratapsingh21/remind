@@ -8,13 +8,12 @@ import api from "@/lib/api";
 import { toast } from "sonner";
 import { AgentMascot } from "@/components/AgentMascot";
 import { SiteNav } from "@/components/site/SiteNav";
-import { SettingsModal } from "@/components/SettingsModal";
 import { CallerIdCard } from "@/components/CallerIdCard";
 import { VoicePicker } from "@/components/VoicePicker";
 import { TonePicker } from "@/components/TonePicker";
 import { InviteShareModal, type InviteShare } from "@/components/InviteShareModal";
 import { PlanPickerModal } from "@/components/billing/PlanPickerModal";
-import { findVoice, findTone } from "@/lib/voices";
+import { findVoice, findTone, voiceForTone } from "@/lib/voices";
 import { planLabel } from "@/lib/plans";
 import { describeCallTime, formatHours, heldUntil, type CallingHours } from "@/lib/callingHours";
 import { MIN_LEAD_MINUTES, REPEAT_OPTIONS, defaultSlot, describeRepeat, toLocalInputs, type RepeatRule } from "@/lib/reminderForm";
@@ -109,7 +108,6 @@ export default function DashboardPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [planReason, setPlanReason] = useState<string | null>(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [selectedReminderForHistory, setSelectedReminderForHistory] = useState<ReminderItem | null>(null);
 
   // Create Reminder Form State
@@ -133,6 +131,11 @@ export default function DashboardPage() {
   const [friendPhone, setFriendPhone] = useState("+91 ");
   const [newTone, setNewTone] = useState<string>(() => findTone(user?.callTone).id);
   const [shareInvite, setShareInvite] = useState<InviteShare | null>(null);
+  /** Change who calls; the voice follows when the character needs the other gender (Mummy, Papa…) */
+  const pickTone = (id: string) => {
+    setNewTone(id);
+    setNewPersona((voice) => voiceForTone(voice, id));
+  };
 
   useEffect(() => {
     if (!showCreateModal) return;
@@ -263,7 +266,7 @@ export default function DashboardPage() {
     setNewFor("me");
     setFriendName("");
     setFriendPhone(user?.phone?.startsWith("+1") ? "+1 " : "+91 ");
-    setNewTone(findTone(user?.callTone).id);
+    pickTone(findTone(user?.callTone).id);
     setNow(Date.now());
     setShowCreateModal(true);
   };
@@ -281,7 +284,7 @@ export default function DashboardPage() {
     setNewRetryInterval(reminder.retryIntervalMinutes);
     setNewRepeat(reminder.repeat || "NONE");
     setNewFor("me");
-    setNewTone(findTone(reminder.callTone || user?.callTone).id);
+    pickTone(findTone(reminder.callTone || user?.callTone).id);
     setNow(Date.now());
     setShowCreateModal(true);
   };
@@ -508,7 +511,7 @@ export default function DashboardPage() {
             </div>
             <button
               type="button"
-              onClick={() => setShowSettingsModal(true)}
+              onClick={() => router.push("/settings")}
               title="Settings"
               className="flex items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-900 hover:bg-zinc-100 transition cursor-pointer"
             >
@@ -632,7 +635,7 @@ export default function DashboardPage() {
               Calls only ring in this window.{" "}
               <button
                 type="button"
-                onClick={() => setShowSettingsModal(true)}
+                onClick={() => router.push("/settings")}
                 className="cursor-pointer font-medium text-neutral-800 underline underline-offset-2"
               >
                 Change
@@ -838,7 +841,7 @@ export default function DashboardPage() {
                           <button
                             type="button"
                             onClick={() => handleTriggerTestCall(reminder)}
-                            title="Call right now via Vapi"
+                            title="Call right now"
                             className="rounded-full border border-neutral-300 px-3 py-1.5 text-xs text-neutral-700 hover:text-black hover:border-neutral-400 transition cursor-pointer flex items-center gap-1 bg-white shadow-xs"
                           >
                             <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -932,11 +935,11 @@ export default function DashboardPage() {
                       onClick={() => {
                         setNewFor(who);
                         if (who === "friend") {
-                          setNewTone("desimom");
+                          pickTone("desimom");
                           setNewRepeat("NONE");
                           setNewMaxAttempts((n) => Math.min(n, 2));
                         } else {
-                          setNewTone(findTone(user?.callTone).id);
+                          pickTone(findTone(user?.callTone).id);
                         }
                       }}
                       className={`cursor-pointer rounded-xl px-3 py-2 text-[13px] font-medium transition ${
@@ -1109,7 +1112,7 @@ export default function DashboardPage() {
                       type="button"
                       onClick={() => {
                         setShowCreateModal(false);
-                        setShowSettingsModal(true);
+                        router.push("/settings");
                       }}
                       className="cursor-pointer font-medium underline underline-offset-2"
                     >
@@ -1140,19 +1143,16 @@ export default function DashboardPage() {
 
               <div>
                 <label className="block text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
-                  Voice <span className="normal-case tracking-normal text-neutral-400">· tap play to hear it</span>
+                  Who calls
                 </label>
-                <VoicePicker value={newPersona} onChange={setNewPersona} />
+                <TonePicker value={newTone} onChange={pickTone} />
               </div>
 
               <div>
                 <label className="block text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
-                  Call style
+                  Voice <span className="normal-case tracking-normal text-neutral-400">· tap play to hear it</span>
                 </label>
-                <TonePicker value={newTone} onChange={setNewTone} />
-                {newTone === "desimom" && (
-                  <p className="mt-1.5 text-[11px] text-neutral-500">Mummy always uses Naina&apos;s voice.</p>
-                )}
+                <VoicePicker value={newPersona} onChange={setNewPersona} tone={newTone} />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -1295,7 +1295,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} />}
 
       <PlanPickerModal
         open={showUpgradeModal}

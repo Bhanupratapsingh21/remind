@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { VoicePicker } from "@/components/VoicePicker";
 import { TonePicker } from "@/components/TonePicker";
-import { DEFAULT_TONE, DEFAULT_VOICE } from "@/lib/voices";
+import { DEFAULT_TONE, DEFAULT_VOICE, voiceForTone } from "@/lib/voices";
 import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { updateUser, setOnboarded } from "@/store/slices/authSlice";
@@ -256,12 +256,18 @@ export default function OnboardingPage() {
             </p>
           </div>
 
-          <VoicePicker value={preferredVoice} onChange={setPreferredVoice} />
-
           <div>
-            <p className="mb-2 text-sm font-medium text-neutral-900">How should it talk to you?</p>
-            <TonePicker value={callTone} onChange={setCallTone} />
+            <p className="mb-2 text-sm font-medium text-neutral-900">Who should call you?</p>
+            <TonePicker
+              value={callTone}
+              onChange={(id) => {
+                setCallTone(id);
+                setPreferredVoice((voice) => voiceForTone(voice, id));
+              }}
+            />
           </div>
+
+          <VoicePicker value={preferredVoice} onChange={setPreferredVoice} tone={callTone} />
 
           {/* Timezone display */}
           <div className="flex items-center justify-between p-4 bg-neutral-50 rounded-2xl border border-neutral-200/70 text-xs">
