@@ -78,6 +78,8 @@ export const ENV = {
   SPEKO_VOICE: process.env.SPEKO_VOICE || "",
   // Optional separate voice for the Desi Mom style (a warm Indian female voice)
   SPEKO_DESIMOM_VOICE: process.env.SPEKO_DESIMOM_VOICE || "",
+  // Optional "<model>" override for the voice's TTS provider (e.g. sonic-3.5); defaults per provider in speko.service
+  SPEKO_TTS_MODEL: process.env.SPEKO_TTS_MODEL || "",
   SPEKO_LANGUAGE: process.env.SPEKO_LANGUAGE || "en-IN",
   // Language for the Hinglish call style
   SPEKO_HINGLISH_LANGUAGE: process.env.SPEKO_HINGLISH_LANGUAGE || "hi-IN",

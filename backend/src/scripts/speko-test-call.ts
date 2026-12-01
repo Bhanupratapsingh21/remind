@@ -64,7 +64,7 @@ async function main() {
     maxDurationSeconds: 120,
     metadata: { purpose: "remind-test-call" },
     ...(ENV.SPEKO_FROM_NUMBER ? { from: ENV.SPEKO_FROM_NUMBER } : {}),
-    ...(SpekoService.voiceFor(tone) ? { voice: SpekoService.voiceFor(tone) } : {}),
+    ...SpekoService.voiceParams(tone),
   };
 
   const { data } = await http.post<VoiceDialResult>("/v1/sessions/phone", body);
