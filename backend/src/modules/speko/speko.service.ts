@@ -7,8 +7,9 @@ import type {
   VoiceDialResult,
 } from "@spekoai/sdk";
 import { ENV } from "../../config/env";
+import { redisClient } from "../../config/redis";
 import { OutboundCallParams, VapiCallResponse, VapiService } from "../vapi/vapi.service";
-import { firstMessageFor, isHinglishTone, resolveTone } from "../vapi/voices";
+import { VOICES, firstMessageFor, isHinglishTone, resolveTone, voiceForCall } from "../vapi/voices";
 
 /**
  * Speko session IDs are stored in ReminderAttempt.vapiCallId with this prefix, so the rest of the
@@ -19,6 +20,10 @@ export const SPEKO_CALL_PREFIX = "speko:";
 export const isSpekoCallId = (id?: string | null): boolean => !!id && id.startsWith(SPEKO_CALL_PREFIX);
 export const toSpekoCallId = (sessionId: string) => `${SPEKO_CALL_PREFIX}${sessionId}`;
 export const toSessionId = (callId: string) => callId.slice(SPEKO_CALL_PREFIX.length);
+
+const CALLER_NUMBER_KEY = "speko:caller-number";
+/** Speko's shared outbound number, seen on the first calls; replaced by the real one after any call */
+const SHARED_CALLER_NUMBER = "+14808639206";
 
 /** TTS model per voice provider, as Speko's voice catalog (GET /v1/tts/voices, use_with.model) lists them */
 const TTS_MODELS: Record<string, string> = {
@@ -64,22 +69,22 @@ export class SpekoService {
     return ENV.CALL_PROVIDER === "speko" || ENV.SPEKO_USER_IDS.length > 0;
   }
 
-  /** Speko voice for a call style: Desi Mom can have her own voice (SPEKO_DESIMOM_VOICE) */
   /**
    * Voice fields for a dial. Speko only speaks with a voice whose provider is allowed in
    * constraints.allowedProviders.tts ("<provider>:<model>"), so a catalog voice like
    * "cartesia:<id>" also pins its provider's model. Models are the ones the voice catalog lists.
    */
-  public static voiceParams(tone?: string | null): Pick<VoiceDialParams, "voice" | "constraints"> {
-    const voice = this.voiceFor(tone);
+  public static voiceParams(persona?: string | null, tone?: string | null): Pick<VoiceDialParams, "voice" | "constraints"> {
+    const voice = this.voiceFor(persona, tone);
     if (!voice) return {};
     const provider = voice.split(":")[0];
     const model = ENV.SPEKO_TTS_MODEL || TTS_MODELS[provider];
     return model ? { voice, constraints: { allowedProviders: { tts: [`${provider}:${model}`] } } } : { voice };
   }
 
-  public static voiceFor(tone?: string | null): string {
-    return (resolveTone(tone) === "desimom" && ENV.SPEKO_DESIMOM_VOICE) || ENV.SPEKO_VOICE;
+  /** Speko voice id for a call: the picked voice, switched to the character's gender when needed */
+  public static voiceFor(persona?: string | null, tone?: string | null): string {
+    return VOICES[voiceForCall(persona, tone)].speko || ENV.SPEKO_VOICE;
   }
 
   public static languageFor(tone?: string | null): string {
@@ -106,7 +111,7 @@ export class SpekoService {
         attemptNumber: params.attemptNumber,
       },
       ...(ENV.SPEKO_FROM_NUMBER ? { from: ENV.SPEKO_FROM_NUMBER } : {}),
-      ...this.voiceParams(tone),
+      ...this.voiceParams(params.voicePersona, tone),
     };
 
     try {
@@ -114,11 +119,27 @@ export class SpekoService {
       // response (e.g. an old 402) would stop the phone from ringing. The attempt row prevents doubles.
       const { data } = await spekoHttp().post<VoiceDialResult>("/v1/sessions/phone", body);
       console.log(`📞 [SpekoService] Dialing ${data.to} from ${data.from} (session ${data.sessionId})`);
+      // Remember the number calls really come from, for the dashboard's "save this number" card
+      if (data.from) redisClient.set(CALLER_NUMBER_KEY, data.from).catch(() => undefined);
       return { id: toSpekoCallId(data.sessionId), status: data.status, isMock: false };
     } catch (error) {
       const detail = describeSpekoError(error);
       console.error("❌ [SpekoService] Failed to create outbound call:", detail);
       throw new Error(`Speko outbound call failed: ${detail}`);
+    }
+  }
+
+  /** The number Speko calls come from: a configured workspace number, else the last one seen */
+  public static async callerNumber(): Promise<string> {
+    if (ENV.SPEKO_FROM_NUMBER) return ENV.SPEKO_FROM_NUMBER;
+    try {
+      const seen = await Promise.race([
+        redisClient.get(CALLER_NUMBER_KEY),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
+      return seen || SHARED_CALLER_NUMBER;
+    } catch {
+      return SHARED_CALLER_NUMBER;
     }
   }
 

@@ -1,14 +1,27 @@
 "use client";
 
 import React from "react";
-import { TONES, findTone } from "@/lib/voices";
+import { TONES, findTone, type ToneOption } from "@/lib/voices";
 
-/** Call style picker with the opening line each style uses */
+/** Round avatar for a call character */
+export function CharacterAvatar({ tone, size = 40 }: { tone: ToneOption; size?: number }) {
+  return (
+    <span
+      aria-hidden
+      className="grid shrink-0 place-items-center rounded-full"
+      style={{ width: size, height: size, background: tone.tint, fontSize: Math.round(size * 0.55) }}
+    >
+      {tone.emoji}
+    </span>
+  );
+}
+
+/** Call character picker: who calls you, with the line they open with */
 export function TonePicker({ value, onChange }: { value?: string | null; onChange: (id: string) => void }) {
   const tone = findTone(value);
   return (
     <div>
-      <div role="radiogroup" aria-label="Call style" className="flex flex-wrap gap-1.5">
+      <div role="radiogroup" aria-label="Who calls" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         {TONES.map((t) => {
           const active = t.id === tone.id;
           return (
@@ -18,11 +31,12 @@ export function TonePicker({ value, onChange }: { value?: string | null; onChang
               role="radio"
               aria-checked={active}
               onClick={() => onChange(t.id)}
-              className={`cursor-pointer rounded-xl border px-3 py-1.5 text-[13px] transition-colors ${
+              className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border px-2 py-2.5 text-center transition-colors ${
                 active ? "border-zinc-950 bg-zinc-950 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300"
               }`}
             >
-              {t.label}
+              <CharacterAvatar tone={t} size={36} />
+              <span className="text-[12px] font-medium leading-tight">{t.label}</span>
             </button>
           );
         })}

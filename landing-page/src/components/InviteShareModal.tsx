@@ -24,10 +24,11 @@ function inviteMessage(invite: InviteShare): string {
     hour: "numeric",
     minute: "2-digit",
   });
-  const caller = findTone(invite.tone).id === "desimom" ? "an AI Desi Mom" : "an AI";
+  const character = findTone(invite.tone);
+  const caller = character.id === "assistant" ? "an AI assistant" : `an AI ${character.label} ${character.emoji}`;
   return [
     `${invite.friendName}! I've asked ${caller} to call you at ${when} so you actually "${invite.title}" 😄`,
-    `Tap yes so she can call you (no means no call, promise):`,
+    `Tap yes so the call can happen (no means no call, promise):`,
     inviteLink(invite.token),
   ].join("\n");
 }

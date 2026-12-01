@@ -227,8 +227,8 @@ function TimezoneClock() {
   );
 }
 
-const VOICES = ["Naina", "Sagar", "Clara", "Kai", "Emma"];
-const STYLES = ["Friendly", "Professional", "Disciplined", "Gentle", "Hinglish"];
+const VOICES = ["Sneha", "Palak", "Kabir", "Kartik", "Aviraj"];
+const STYLES = ["Desi Mom", "Desi Dad", "Bhai", "Girlfriend", "Rude Manager"];
 const VOICE_TINTS = ["#f6a76a", "#9cc0e6", "#e8b4c8", "#a7d7c5", "#f3d27a"];
 
 function VoicesAndStyles() {

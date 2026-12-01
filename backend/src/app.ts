@@ -86,8 +86,11 @@ export const createApp = () => {
   });
 
   // Public app config for the dashboard: the number reminder calls come from, so users can save it
-  app.get("/api/config", (req: Request, res: Response) => {
-    const raw = ENV.CALLER_ID_NUMBER || VapiService.setupStatus.phoneNumber || "";
+  app.get("/api/config", async (req: Request, res: Response) => {
+    const raw =
+      ENV.CALL_PROVIDER === "speko"
+        ? await SpekoService.callerNumber()
+        : ENV.CALLER_ID_NUMBER || VapiService.setupStatus.phoneNumber || "";
     res.json({ success: true, data: { callerNumber: toDisplayE164(raw), callerName: "Remind" } });
   });
 

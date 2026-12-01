@@ -25,8 +25,8 @@ function CreatePreview() {
   const rows = [
     ["Title", "Send invoice"],
     ["Time", "4:00 PM"],
-    ["Voice", "Naina"],
-    ["Style", "Friendly"],
+    ["Voice", "Sneha"],
+    ["Style", "Desi Mom"],
   ];
   return (
     <dl className="divide-y divide-zinc-100 rounded-xl bg-white ring-1 ring-zinc-200">

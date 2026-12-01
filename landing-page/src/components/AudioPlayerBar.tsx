@@ -2,10 +2,13 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Play, Pause, ChevronRight } from "lucide-react";
-import { TONES, VOICES, playSample } from "@/lib/voices";
+import { TONES, findVoice, playSample, voicesFor } from "@/lib/voices";
 
-/** Hero mini-player: cycles through the real voices, each paired with a call-style line */
-const TRACKS = VOICES.map((voice, i) => ({ voice, tone: TONES[i % TONES.length] }));
+/** Hero mini-player: cycles through the characters, each with a real voice that fits them */
+const TRACKS = TONES.map((tone, i) => {
+  const voices = voicesFor(tone.id);
+  return { voice: findVoice(voices[i % voices.length].id), tone };
+});
 
 export function AudioPlayerBar() {
   const [index, setIndex] = useState(0);

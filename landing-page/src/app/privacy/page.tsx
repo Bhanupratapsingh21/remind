@@ -35,8 +35,8 @@ export default function PrivacyPage() {
 
       <LegalSection title="Who processes it for us">
         <p>
-          Voice AI and speech services (Vapi and the speech and language model providers it uses), our telephony
-          carrier (Vobiz) to place the call, our database host (MongoDB Atlas), our email provider (Brevo) for sign-in
+          Voice AI and speech services (Speko and Vapi, and the speech and language model providers they use), our telephony
+          carriers (Speko and Vobiz) to place the call, our database host (MongoDB Atlas), our email provider (Brevo) for sign-in
           codes, and our hosting providers. Each receives only what it needs to perform its part.
         </p>
       </LegalSection>

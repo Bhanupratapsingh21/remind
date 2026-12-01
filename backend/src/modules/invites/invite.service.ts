@@ -20,12 +20,19 @@ const RECIPIENT_DAILY_CAP = 3;
 const MIN_ACCEPT_LEAD_MS = 60_000;
 
 const TONE_LABELS: Record<string, string> = {
+  desimom: "Desi Mom",
+  desidad: "Desi Dad",
+  bhai: "Bhai",
+  girlfriend: "Girlfriend",
+  boyfriend: "Boyfriend",
+  chillfriend: "Chill Friend",
+  rudeboss: "Rude Manager",
+  assistant: "Assistant",
   friendly: "Friendly",
   professional: "Professional",
   disciplined: "Disciplined",
   gentle: "Gentle",
   hinglish: "Hinglish",
-  desimom: "Desi Mom",
 };
 
 /** "+919876543210" -> "+91 ••••• •3210" */

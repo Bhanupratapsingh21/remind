@@ -4,7 +4,8 @@
  *
  *   npm run speko:call -- +919876543210            (English, Indian accent)
  *   npm run speko:call -- +919876543210 hinglish   (Hinglish)
- *   npm run speko:call -- +919876543210 desimom    (Desi Mom wake-up call, the real prompt)
+ *   npm run speko:call -- +919876543210 desimom    (any character with the real reminder prompt)
+ *   npm run speko:call -- +919876543210 desidad Kartik   (character + voice)
  *
  * Needs SPEKO_API_KEY. Uses SPEKO_AGENT_ID when set, otherwise lets Speko pick the stack.
  */
@@ -23,7 +24,7 @@ const http = axios.create({
 });
 
 async function main() {
-  const [to, toneArg] = process.argv.slice(2);
+  const [to, toneArg, voiceArg] = process.argv.slice(2);
   if (!ENV.SPEKO_API_KEY) throw new Error("Set SPEKO_API_KEY in backend/.env first.");
   if (!to || !/^\+[1-9]\d{6,14}$/.test(to)) throw new Error("Pass the phone number in E.164, e.g. +919876543210");
 
@@ -35,12 +36,12 @@ async function main() {
     to,
     ...(ENV.SPEKO_AGENT_ID ? { agentId: ENV.SPEKO_AGENT_ID } : {}),
     intent: { language: SpekoService.languageFor(tone), optimizeFor: "latency" },
-    systemPrompt: tone === "desimom"
+    systemPrompt: tone !== "friendly"
       ? VapiService.buildAssistantPrompt(
           {
             phoneNumber: to,
             userId: "test",
-            userName: "Beta",
+            userName: "Bhanu",
             reminderId: "test",
             title: "subah 7 baje uthna aur gym jaana",
             priority: "HIGH",
@@ -57,14 +58,14 @@ async function main() {
       `Speaking style: ${TONE_INSTRUCTIONS[tone]}`,
     ].join(" "),
     firstMessage:
-      tone === "desimom"
-        ? firstMessageFor(tone, "Beta", "subah 7 baje uthna aur gym jaana")
+      tone !== "friendly"
+        ? firstMessageFor(tone, "Bhanu", "subah 7 baje uthna aur gym jaana")
         : firstMessageFor(tone, "there", "testing Remind's new voice"),
     timezone: ENV.APP_TIMEZONE,
     maxDurationSeconds: 120,
     metadata: { purpose: "remind-test-call" },
     ...(ENV.SPEKO_FROM_NUMBER ? { from: ENV.SPEKO_FROM_NUMBER } : {}),
-    ...SpekoService.voiceParams(tone),
+    ...SpekoService.voiceParams(voiceArg, tone),
   };
 
   const { data } = await http.post<VoiceDialResult>("/v1/sessions/phone", body);

@@ -7,7 +7,7 @@ import { useAppDispatch } from "@/store";
 import { updateUser } from "@/store/slices/authSlice";
 import { VoicePicker } from "@/components/VoicePicker";
 import { TonePicker } from "@/components/TonePicker";
-import { DEFAULT_TONE, findVoice } from "@/lib/voices";
+import { DEFAULT_TONE, findTone, findVoice, voiceForTone } from "@/lib/voices";
 
 const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
@@ -60,7 +60,8 @@ interface SettingsForm {
   defaultRetryInterval: number;
 }
 
-export function SettingsModal({ onClose }: { onClose: () => void }) {
+/** The settings form; the /settings page hosts it. `onDone` runs after saving or cancelling. */
+export function SettingsPanel({ onDone }: { onDone: () => void }) {
   const dispatch = useAppDispatch();
   const [form, setForm] = useState<SettingsForm | null>(null);
   const [initialPhone, setInitialPhone] = useState("");
@@ -87,7 +88,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           callingStartTime: u.callingStartTime || "08:00",
           callingEndTime: u.callingEndTime || "22:00",
           preferredVoice: findVoice(u.preferredVoice).id,
-          callTone: u.callTone || DEFAULT_TONE,
+          callTone: findTone(u.callTone || DEFAULT_TONE).id,
           defaultMaxAttempts: u.defaultMaxAttempts || 3,
           defaultRetryInterval: u.defaultRetryInterval || 10,
         });
@@ -134,7 +135,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         })
       );
       toast.success("Settings saved.");
-      onClose();
+      onDone();
     } catch (err) {
       const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
       toast.error(message || "Could not save settings.");
@@ -144,23 +145,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/30 backdrop-blur-sm p-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-[28px] p-6 sm:p-8 shadow-2xl">
-        <div className="flex items-center justify-between pb-4 border-b border-neutral-200">
-          <h3 className="text-lg font-medium text-[#151515] tracking-tight">Settings</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close settings"
-            className="grid h-8 w-8 place-items-center rounded-full text-neutral-400 hover:bg-zinc-100 hover:text-black transition cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-
+    <div>
         {!form ? (
           <p className="py-10 text-center text-xs font-mono text-neutral-400">
-            {loadFailed ? "Could not load your settings. Close and try again." : "Loading your settings..."}
+            {loadFailed ? "Could not load your settings. Refresh the page to try again." : "Loading your settings..."}
           </p>
         ) : (
           <form onSubmit={handleSave} className="mt-6 space-y-4">
@@ -232,15 +220,20 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             <CallingWindowNote start={form.callingStartTime} end={form.callingEndTime} />
 
             <div>
-              <p className={labelCls}>
-                Voice <span className="normal-case tracking-normal text-neutral-400">· tap play to hear it</span>
-              </p>
-              <VoicePicker value={form.preferredVoice} onChange={(id) => set("preferredVoice", id)} />
+              <p className={labelCls}>Who calls you</p>
+              <TonePicker
+                value={form.callTone}
+                onChange={(id) =>
+                  setForm((f) => (f ? { ...f, callTone: id, preferredVoice: voiceForTone(f.preferredVoice, id) } : f))
+                }
+              />
             </div>
 
             <div>
-              <p className={labelCls}>Call style</p>
-              <TonePicker value={form.callTone} onChange={(id) => set("callTone", id)} />
+              <p className={labelCls}>
+                Voice <span className="normal-case tracking-normal text-neutral-400">· tap play to hear it</span>
+              </p>
+              <VoicePicker value={form.preferredVoice} onChange={(id) => set("preferredVoice", id)} tone={form.callTone} />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -277,7 +270,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={onDone}
                 className="rounded-full px-4 py-2 text-xs text-neutral-500 hover:text-black transition cursor-pointer"
               >
                 Cancel
@@ -292,7 +285,6 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             </div>
           </form>
         )}
-      </div>
     </div>
   );
 }
