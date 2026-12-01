@@ -5,6 +5,7 @@ import { resolveVoice } from "../vapi/voices";
 import { PLAN_LIMITS, FREE_TEST_REMINDERS, isPaidPlan } from "../billing/plans";
 import { isRepeatRule, nextOccurrence, repeatFieldsFor, type RepeatRule } from "../../utils/repeat.utils";
 import { CONNECTED_CALL } from "../calls/call.constants";
+import { FRIEND_MAX_ATTEMPTS, InviteService } from "../invites/invite.service";
 
 /** A reminder set from the dashboard must be at least this far ahead (people pick "now" and expect a call) */
 export const MIN_LEAD_MINUTES = 2;
@@ -13,7 +14,7 @@ const MAX_AHEAD_MS = 366 * 24 * 3600_000;
 
 /** Statuses a reminder can be edited from (not while a call is live, not once finished) */
 const EDITABLE_STATUSES = ["SCHEDULED", "SNOOZED", "MISSED", "FAILED", "ACKNOWLEDGED"];
-const ACTIVE_STATUSES = ["SCHEDULED", "CALLING", "SNOOZED"];
+const ACTIVE_STATUSES = ["AWAITING_FRIEND", "SCHEDULED", "CALLING", "SNOOZED"];
 
 /** A user-facing input problem (wrong time, can't edit now); answered with 400 */
 export class ReminderInputError extends Error {
@@ -47,7 +48,7 @@ export class PlanLimitError extends Error {
  * Give the free test call back when a free user cancels or deletes a reminder that never placed a call,
  * so a wrong time or a typo doesn't burn their only test. A reminder already CANCELLED was refunded then.
  */
-async function refundFreeTestIfUnused(reminderId: string, userId: string, previousStatus: string) {
+export async function refundFreeTestIfUnused(reminderId: string, userId: string, previousStatus: string) {
   if (previousStatus === "CANCELLED") return;
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { plan: true, freeRemindersUsed: true } });
   if (!user || isPaidPlan(user.plan) || !user.freeRemindersUsed) return;
@@ -89,6 +90,9 @@ export class ReminderService {
     priority?: string;
     notificationChannel?: string;
     voicePersona?: string;
+    callTone?: string;
+    /** Remind a friend: call this person instead, once they accept the invite */
+    friend?: { name: string; phone: string };
     repeat?: string;
     retryPolicy?: {
       maxAttempts?: number;
@@ -106,11 +110,20 @@ export class ReminderService {
         timezone: true,
         preferredVoice: true,
         freeRemindersUsed: true,
+        phone: true,
       },
     });
 
     if (!user) {
       throw new Error("User not found");
+    }
+
+    let friendPhone: string | null = null;
+    if (params.friend) {
+      if (params.repeat && params.repeat !== "NONE") {
+        throw new ReminderInputError("Reminders for a friend can't repeat. Set a single call.");
+      }
+      friendPhone = await InviteService.validateRecipient(user, params.friend.phone);
     }
 
     const scheduledDate = new Date(params.scheduledAt);
@@ -122,7 +135,9 @@ export class ReminderService {
 
     await assertPlanAllows(user);
 
-    const maxAttempts = params.retryPolicy?.maxAttempts ?? 3;
+    const requestedAttempts = params.retryPolicy?.maxAttempts ?? 3;
+    // A friend never asked for Remind: at most a call and one retry
+    const maxAttempts = friendPhone ? Math.min(requestedAttempts, FRIEND_MAX_ATTEMPTS) : requestedAttempts;
     const retryIntervalMinutes = params.retryPolicy?.retryIntervalMinutes ?? 10;
     const timezone = params.timezone || user.timezone || "Asia/Kolkata";
     const voicePersona = resolveVoice(params.voicePersona || user.preferredVoice);
@@ -138,7 +153,18 @@ export class ReminderService {
       voicePersona,
       maxAttempts,
       retryIntervalMinutes,
-      ...(isRepeatRule(params.repeat) ? repeatFieldsFor(params.repeat, scheduledDate, timezone) : {}),
+      callTone: params.callTone || null,
+      ...(friendPhone
+        ? {
+            recipientName: params.friend!.name.trim(),
+            recipientPhone: friendPhone,
+            inviteToken: InviteService.newToken(),
+            inviteStatus: "PENDING",
+            status: "AWAITING_FRIEND",
+          }
+        : isRepeatRule(params.repeat)
+        ? repeatFieldsFor(params.repeat, scheduledDate, timezone)
+        : {}),
     });
 
     // The free plan's one test call is used up by creating it, even if the reminder is later deleted
@@ -147,8 +173,8 @@ export class ReminderService {
       await prisma.user.update({ where: { id: user.id }, data: { freeRemindersUsed: (user.freeRemindersUsed || 0) + 1 } });
     }
 
-    // Schedule BullMQ job for when reminder is due
-    await SchedulerService.startNewCycle(reminder.id, scheduledDate);
+    // A friend reminder waits for the friend's OK; accepting the invite schedules it
+    if (!friendPhone) await SchedulerService.startNewCycle(reminder.id, scheduledDate);
 
     return reminder;
   }
@@ -197,7 +223,7 @@ export class ReminderService {
       where: {
         userId,
         deletedAt: { isSet: false },
-        status: { in: ["SCHEDULED", "SNOOZED"] },
+        status: { in: ["AWAITING_FRIEND", "SCHEDULED", "SNOOZED"] },
         scheduledAt: { gte: new Date() },
       },
       orderBy: { scheduledAt: "asc" },
@@ -248,6 +274,7 @@ export class ReminderService {
       scheduledAt?: string | Date;
       priority?: string;
       voicePersona?: string;
+      callTone?: string;
       maxAttempts?: number;
       retryIntervalMinutes?: number;
       repeat?: string;
@@ -256,6 +283,11 @@ export class ReminderService {
     const reminder = await ReminderRepository.findById(id, userId);
     if (!reminder) {
       throw new Error("Reminder not found");
+    }
+    if (reminder.recipientPhone) {
+      throw new ReminderInputError(
+        "Reminders for a friend can't be edited once the invite is sent. Delete it and send a new one."
+      );
     }
     if (!EDITABLE_STATUSES.includes(reminder.status)) {
       throw new ReminderInputError(
@@ -279,6 +311,7 @@ export class ReminderService {
     if (data.description !== undefined) update.description = data.description || null;
     if (data.priority) update.priority = data.priority;
     if (data.voicePersona) update.voicePersona = resolveVoice(data.voicePersona);
+    if (data.callTone) update.callTone = data.callTone;
     if (data.maxAttempts) update.maxAttempts = data.maxAttempts;
     if (data.retryIntervalMinutes) update.retryIntervalMinutes = data.retryIntervalMinutes;
 
@@ -361,6 +394,10 @@ export class ReminderService {
     const reminder = await ReminderRepository.findById(id, userId);
     if (!reminder) {
       throw new Error("Reminder not found");
+    }
+
+    if (reminder.recipientPhone) {
+      throw new ReminderInputError("Reminders for a friend can't be snoozed from here.");
     }
 
     let snoozeDate: Date;

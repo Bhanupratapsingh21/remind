@@ -165,9 +165,17 @@ export class VapiToolsService {
   public static async createReminder(
     userId: string,
     args: { title: string; delayMinutes?: number; priority?: string },
-    toolCallId: string
+    toolCallId: string,
+    /** The reminder this call is about; a friend call can't create reminders on the sender's account */
+    fromReminderId?: string
   ): Promise<ToolCallResult> {
     try {
+      if (fromReminderId) {
+        const current = await prisma.reminder.findUnique({ where: { id: fromReminderId }, select: { recipientPhone: true } });
+        if (current?.recipientPhone) {
+          return { toolCallId, error: "Reminders can't be created on a call sent by a friend. They can sign up on the website." };
+        }
+      }
       const delay = args.delayMinutes || 60;
 
       // Goes through ReminderService so trial limits and user defaults apply

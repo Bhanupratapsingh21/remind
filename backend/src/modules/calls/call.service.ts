@@ -2,6 +2,7 @@ import prisma from "../../config/db";
 import { ReminderService } from "../reminders/reminder.service";
 import { VapiService } from "../vapi/vapi.service";
 import { SpekoService, isSpekoCallId, toSessionId } from "../speko/speko.service";
+import { InviteService } from "../invites/invite.service";
 import { SchedulerService } from "../../queues/reminder.queue";
 import { ENV } from "../../config/env";
 import { redisClient } from "../../config/redis";
@@ -113,8 +114,25 @@ export class CallService {
       return null;
     }
 
+    // Friend reminder: only ever dial a friend who accepted the invite and hasn't blocked Remind.
+    // Every path to the dialler (schedule, retry, snooze, "Call now") passes through here.
+    const isFriend = !!reminder.recipientPhone;
+    if (isFriend) {
+      const blocked = await InviteService.isOptedOut(reminder.recipientPhone!);
+      if (reminder.inviteStatus !== "ACCEPTED" || blocked) {
+        console.warn(
+          `🚫 [CallService] Friend reminder ${reminderId} not dialled (invite ${reminder.inviteStatus}${blocked ? ", number blocked" : ""}).`
+        );
+        await prisma.reminder.update({
+          where: { id: reminderId },
+          data: { status: blocked ? "CANCELLED" : reminder.status === "AWAITING_FRIEND" ? "AWAITING_FRIEND" : "FAILED" },
+        });
+        return null;
+      }
+    }
+
     // Vapi needs E.164 with no spaces; older accounts saved numbers like "+91 98765 43210"
-    const recipientPhone = reminder.user.phone?.replace(/[^\d+]/g, "") || null;
+    const recipientPhone = (isFriend ? reminder.recipientPhone : reminder.user.phone)?.replace(/[^\d+]/g, "") || null;
     if (!recipientPhone) {
       console.error(`[CallService] User ${reminder.userId} has no registered phone number.`);
       await prisma.reminder.update({
@@ -188,7 +206,8 @@ export class CallService {
       const vapiResponse = await provider.createOutboundCall({
         phoneNumber: recipientPhone,
         userId: reminder.userId,
-        userName: reminder.user.name || "there",
+        userName: (isFriend ? reminder.recipientName : reminder.user.name) || "there",
+        senderName: isFriend ? reminder.user.name?.split(/\s+/)[0] || "your friend" : undefined,
         reminderId: reminder.id,
         title: reminder.title,
         description: reminder.description,
@@ -196,7 +215,7 @@ export class CallService {
         attemptNumber,
         timezone: reminder.timezone || reminder.user.timezone || "Asia/Kolkata",
         voicePersona: reminder.voicePersona || reminder.user.preferredVoice,
-        tone: reminder.user.callTone,
+        tone: reminder.callTone || reminder.user.callTone,
       });
 
       // Update attempt with Vapi call ID
@@ -373,6 +392,7 @@ export class CallService {
    * Reminders stuck in CALLING (webhook lost or never delivered): ask Vapi how the call ended.
    */
   public static async reconcileStuckCalls() {
+    await InviteService.expireStale().catch((error) => console.error("❌ [Invites] Expiry sweep failed:", error));
 
     const stuck = await prisma.reminder.findMany({
       where: {
@@ -457,6 +477,9 @@ export class CallService {
     }
     if (reminder.status === "CALLING") {
       throw new Error("A call for this reminder is already in progress.");
+    }
+    if (reminder.recipientPhone) {
+      throw new Error("Reminders for a friend only call at the time they accepted.");
     }
 
     // Reset status to SCHEDULED and trigger immediately as a fresh retry cycle

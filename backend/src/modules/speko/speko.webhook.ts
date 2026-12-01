@@ -107,7 +107,7 @@ export class SpekoWebhookController {
             break;
           case "create_reminder":
             result = userId
-              ? await VapiToolsService.createReminder(userId, args, toolCallId)
+              ? await VapiToolsService.createReminder(userId, args, toolCallId, reminderId)
               : { toolCallId, error: "Could not identify the user for this call." };
             break;
           default:

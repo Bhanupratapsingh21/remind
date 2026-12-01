@@ -6,6 +6,7 @@ import reminderRoutes from "./routes/reminder.routes";
 import userRoutes from "./routes/user.routes";
 import webhookRoutes from "./routes/webhook.routes";
 import billingRoutes from "./routes/billing.routes";
+import inviteRoutes from "./routes/invite.routes";
 import { BillingController } from "./modules/billing/billing.controller";
 import { BillingService } from "./modules/billing/billing.service";
 import { errorHandler } from "./middlewares/error.middleware";
@@ -96,6 +97,7 @@ export const createApp = () => {
   app.use("/api/users", userRoutes);
   app.use("/api/webhooks", webhookRoutes);
   app.use("/api/billing", billingRoutes);
+  app.use("/api/invites", inviteRoutes);
 
   // 404 handler
   app.use((req: Request, res: Response) => {

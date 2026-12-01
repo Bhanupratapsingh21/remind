@@ -47,7 +47,7 @@ export class ReminderRepository {
     return prisma.reminder.count({
       where: {
         userId,
-        status: { in: ["SCHEDULED", "CALLING", "SNOOZED"] },
+        status: { in: ["AWAITING_FRIEND", "SCHEDULED", "CALLING", "SNOOZED"] },
       },
     });
   }
@@ -66,12 +66,18 @@ export class ReminderRepository {
     repeat?: string;
     repeatTime?: string;
     repeatWeekday?: number | null;
+    callTone?: string | null;
+    recipientName?: string;
+    recipientPhone?: string;
+    inviteToken?: string;
+    inviteStatus?: string;
+    status?: string;
   }) {
     return prisma.reminder.create({
       data: {
+        status: "SCHEDULED",
         ...data,
         task: data.title, // sync backward-compatible field
-        status: "SCHEDULED",
       },
     });
   }
