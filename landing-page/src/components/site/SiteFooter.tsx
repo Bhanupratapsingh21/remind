@@ -96,15 +96,6 @@ export function SiteFooter({ showCta = true }: { showCta?: boolean }) {
                 className="text-zinc-800 underline underline-offset-2 hover:text-black"
               >
                 bpss.in
-              </a>{" "}
-              &{" "}
-              <a
-                href="https://www.rambhardwaj.in/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-zinc-800 underline underline-offset-2 hover:text-black"
-              >
-                rambhardwaj.in
               </a>
             </p>
           </div>
