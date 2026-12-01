@@ -58,6 +58,30 @@ export const ENV = {
   // Shared secret Vapi sends as the x-vapi-secret header on every webhook
   VAPI_WEBHOOK_SECRET: process.env.VAPI_WEBHOOK_SECRET || "",
 
+  // Speko (alternative voice provider). Off unless CALL_PROVIDER=speko or the user is in SPEKO_USER_IDS.
+  // "vapi" (default) or "speko": which provider places reminder calls for everyone
+  CALL_PROVIDER: process.env.CALL_PROVIDER === "speko" ? "speko" : "vapi",
+  // Comma-separated user IDs whose calls go through Speko even when CALL_PROVIDER=vapi (for demos)
+  SPEKO_USER_IDS: (process.env.SPEKO_USER_IDS || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean),
+  SPEKO_API_KEY: process.env.SPEKO_API_KEY || "",
+  SPEKO_BASE_URL: process.env.SPEKO_BASE_URL || "https://api.speko.dev",
+  // Agent created by `npm run speko:setup`; it holds the reminder tools
+  SPEKO_AGENT_ID: process.env.SPEKO_AGENT_ID || "",
+  // Secret Speko signs tool and call webhooks with (Standard Webhooks); `npm run speko:setup` makes one
+  SPEKO_WEBHOOK_SECRET: process.env.SPEKO_WEBHOOK_SECRET || "",
+  // Caller ID (E.164) from the Speko workspace. Empty: Speko's own number (shared numbers allow 10 calls/hour)
+  SPEKO_FROM_NUMBER: process.env.SPEKO_FROM_NUMBER || "",
+  // Speko voice id (from GET /v1/tts/voices). Empty: the agent's default voice
+  SPEKO_VOICE: process.env.SPEKO_VOICE || "",
+  // Optional separate voice for the Desi Mom style (a warm Indian female voice)
+  SPEKO_DESIMOM_VOICE: process.env.SPEKO_DESIMOM_VOICE || "",
+  SPEKO_LANGUAGE: process.env.SPEKO_LANGUAGE || "en-IN",
+  // Language for the Hinglish call style
+  SPEKO_HINGLISH_LANGUAGE: process.env.SPEKO_HINGLISH_LANGUAGE || "hi-IN",
+
   // Vobiz Telephony
   VOBIZ_AUTH_ID: process.env.VOBIZ_AUTH_ID || "",
   VOBIZ_AUTH_TOKEN: process.env.VOBIZ_AUTH_TOKEN || "",
@@ -98,6 +122,11 @@ export const getProductionConfigErrors = (): string[] => {
     ) {
       errors.push(`WEBHOOK_BASE_URL must be the backend's public https origin (now "${ENV.WEBHOOK_BASE_URL}").`);
     }
+  }
+  if (ENV.CALL_PROVIDER === "speko" || ENV.SPEKO_USER_IDS.length) {
+    if (!ENV.SPEKO_API_KEY) errors.push("Speko is enabled but SPEKO_API_KEY is not set.");
+    if (!ENV.SPEKO_AGENT_ID) errors.push("Speko is enabled but SPEKO_AGENT_ID is not set (run npm run speko:setup).");
+    if (!ENV.SPEKO_WEBHOOK_SECRET) errors.push("Speko is enabled but SPEKO_WEBHOOK_SECRET is not set.");
   }
   if (ENV.CLIENT_URL.includes("localhost")) {
     errors.push(`CLIENT_URL must be the frontend's public origin (now "${ENV.CLIENT_URL}").`);

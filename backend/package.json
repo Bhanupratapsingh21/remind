@@ -8,10 +8,13 @@
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
-    "prisma:db:push": "prisma db push"
+    "prisma:db:push": "prisma db push",
+    "speko:setup": "tsx src/scripts/speko-setup.ts",
+    "speko:call": "tsx src/scripts/speko-test-call.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.4.1",
+    "@spekoai/sdk": "^0.5.9",
     "axios": "^1.20.0",
     "bcryptjs": "^2.4.3",
     "bullmq": "^6.3.7",

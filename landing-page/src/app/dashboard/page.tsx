@@ -11,8 +11,10 @@ import { SiteNav } from "@/components/site/SiteNav";
 import { SettingsModal } from "@/components/SettingsModal";
 import { CallerIdCard } from "@/components/CallerIdCard";
 import { VoicePicker } from "@/components/VoicePicker";
+import { TonePicker } from "@/components/TonePicker";
+import { InviteShareModal, type InviteShare } from "@/components/InviteShareModal";
 import { PlanPickerModal } from "@/components/billing/PlanPickerModal";
-import { findVoice } from "@/lib/voices";
+import { findVoice, findTone } from "@/lib/voices";
 import { planLabel } from "@/lib/plans";
 import { describeCallTime, formatHours, heldUntil, type CallingHours } from "@/lib/callingHours";
 import { MIN_LEAD_MINUTES, REPEAT_OPTIONS, defaultSlot, describeRepeat, toLocalInputs, type RepeatRule } from "@/lib/reminderForm";
@@ -36,6 +38,8 @@ import {
   Lock,
   AlertCircle,
   PhoneForwarded,
+  Users,
+  Share2,
 } from "lucide-react";
 
 interface ReminderAttempt {
@@ -61,6 +65,7 @@ interface ReminderItem {
   description?: string;
   priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   status:
+    | "AWAITING_FRIEND"
     | "SCHEDULED"
     | "CALLING"
     | "ACKNOWLEDGED"
@@ -77,6 +82,11 @@ interface ReminderItem {
   voicePersona?: string;
   repeat?: RepeatRule | null;
   repeatWeekday?: number | null;
+  callTone?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  inviteToken?: string | null;
+  inviteStatus?: "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED" | null;
   completedAt?: string;
   attempts?: ReminderAttempt[];
   createdAt: string;
@@ -117,6 +127,12 @@ export default function DashboardPage() {
   const [newMaxAttempts, setNewMaxAttempts] = useState(3);
   const [newRetryInterval, setNewRetryInterval] = useState(10);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // "Remind a friend": the call goes to someone else once they accept the invite link
+  const [newFor, setNewFor] = useState<"me" | "friend">("me");
+  const [friendName, setFriendName] = useState("");
+  const [friendPhone, setFriendPhone] = useState("+91 ");
+  const [newTone, setNewTone] = useState<string>(() => findTone(user?.callTone).id);
+  const [shareInvite, setShareInvite] = useState<InviteShare | null>(null);
 
   useEffect(() => {
     if (!showCreateModal) return;
@@ -191,7 +207,7 @@ export default function DashboardPage() {
   }, [isAuthenticated, dispatch]);
 
   const activeReminders = reminders.filter((r) =>
-    ["SCHEDULED", "CALLING", "SNOOZED"].includes(r.status)
+    ["AWAITING_FRIEND", "SCHEDULED", "CALLING", "SNOOZED"].includes(r.status)
   );
   const isPaid = user?.plan === "BASIC" || user?.plan === "PRO";
   const callingHours: CallingHours = {
@@ -244,6 +260,10 @@ export default function DashboardPage() {
     setNewMaxAttempts(user?.defaultMaxAttempts || 3);
     setNewRetryInterval(user?.defaultRetryInterval || 10);
     setNewRepeat("NONE");
+    setNewFor("me");
+    setFriendName("");
+    setFriendPhone(user?.phone?.startsWith("+1") ? "+1 " : "+91 ");
+    setNewTone(findTone(user?.callTone).id);
     setNow(Date.now());
     setShowCreateModal(true);
   };
@@ -260,6 +280,8 @@ export default function DashboardPage() {
     setNewMaxAttempts(reminder.maxAttempts);
     setNewRetryInterval(reminder.retryIntervalMinutes);
     setNewRepeat(reminder.repeat || "NONE");
+    setNewFor("me");
+    setNewTone(findTone(reminder.callTone || user?.callTone).id);
     setNow(Date.now());
     setShowCreateModal(true);
   };
@@ -279,6 +301,11 @@ export default function DashboardPage() {
       toast.error(`Pick a time at least ${MIN_LEAD_MINUTES} minutes from now.`);
       return;
     }
+    const forFriend = !editingId && newFor === "friend";
+    if (forFriend && (!friendName.trim() || friendPhone.replace(/\D/g, "").length < 8)) {
+      toast.error("Add your friend's name and phone number with the country code.");
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -291,6 +318,7 @@ export default function DashboardPage() {
           ...(timeChanged ? { scheduledAt: scheduledDateTime.toISOString() } : {}),
           priority: newPriority,
           voicePersona: newPersona,
+          callTone: newTone,
           maxAttempts: Number(newMaxAttempts),
           retryIntervalMinutes: Number(newRetryInterval),
           repeat: newRepeat,
@@ -311,7 +339,12 @@ export default function DashboardPage() {
         timezone: user?.timezone || "Asia/Kolkata",
         priority: newPriority,
         voicePersona: newPersona,
-        ...(newRepeat !== "NONE" ? { repeat: newRepeat } : {}),
+        callTone: newTone,
+        ...(forFriend
+          ? { friend: { name: friendName.trim(), phone: friendPhone.replace(/[^\d+]/g, "") } }
+          : newRepeat !== "NONE"
+          ? { repeat: newRepeat }
+          : {}),
         retryPolicy: {
           maxAttempts: Number(newMaxAttempts),
           retryIntervalMinutes: Number(newRetryInterval),
@@ -319,6 +352,23 @@ export default function DashboardPage() {
       };
 
       const res = await api.post("/reminders", payload);
+      if (res.data?.success && forFriend) {
+        const created: ReminderItem = res.data.data;
+        setShowCreateModal(false);
+        setNewTitle("");
+        setNewDescription("");
+        setShareInvite({
+          token: created.inviteToken!,
+          senderName: user?.name || "",
+          friendName: created.recipientName || friendName.trim(),
+          title: created.title,
+          scheduledAt: created.scheduledAt,
+          tone: created.callTone,
+        });
+        if (!isPaid) dispatch(updateUser({ freeRemindersUsed: (user?.freeRemindersUsed || 0) + 1 }));
+        await fetchReminders();
+        return;
+      }
       if (res.data?.success) {
         const held = heldUntil(scheduledDateTime, callingHours);
         if (held) {
@@ -643,6 +693,8 @@ export default function DashboardPage() {
                             ? "bg-red-50 text-red-600"
                             : reminder.status === "CALLING"
                             ? "bg-blue-50 text-blue-600 animate-pulse"
+                            : reminder.status === "AWAITING_FRIEND"
+                            ? "bg-violet-50 text-violet-600"
                             : "bg-neutral-100 text-[#151515]"
                         }`}
                       >
@@ -654,6 +706,8 @@ export default function DashboardPage() {
                           <AlertCircle className="h-5 w-5" />
                         ) : reminder.status === "CALLING" ? (
                           <PhoneForwarded className="h-5 w-5" />
+                        ) : reminder.recipientPhone ? (
+                          <Users className="h-5 w-5" />
                         ) : (
                           <PhoneCall className="h-5 w-5" />
                         )}
@@ -687,13 +741,27 @@ export default function DashboardPage() {
                                 ? "bg-amber-100 text-amber-800"
                                 : reminder.status === "MISSED"
                                 ? "bg-rose-100 text-rose-800"
+                                : reminder.status === "AWAITING_FRIEND"
+                                ? "bg-violet-100 text-violet-800"
                                 : "bg-blue-100 text-blue-800"
                             }`}
                           >
-                            {reminder.status}
+                            {reminder.status === "AWAITING_FRIEND"
+                              ? "Waiting for OK"
+                              : reminder.inviteStatus === "DECLINED"
+                              ? "Declined"
+                              : reminder.inviteStatus === "EXPIRED"
+                              ? "Not answered"
+                              : reminder.status}
                           </span>
                         </div>
 
+                        {reminder.recipientPhone && (
+                          <p className="mt-1 text-xs text-violet-700">
+                            For {reminder.recipientName} · {findTone(reminder.callTone).label}
+                            {reminder.status === "AWAITING_FRIEND" && " · rings once they accept your invite"}
+                          </p>
+                        )}
                         {reminder.description && (
                           <p className="mt-1 text-xs text-neutral-500 line-clamp-1">{reminder.description}</p>
                         )}
@@ -745,7 +813,27 @@ export default function DashboardPage() {
                         <span>History</span>
                       </button>
 
-                      {!isClosed(reminder.status) && reminder.status !== "CALLING" && (
+                      {reminder.status === "AWAITING_FRIEND" && reminder.inviteToken && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShareInvite({
+                              token: reminder.inviteToken!,
+                              senderName: user?.name || "",
+                              friendName: reminder.recipientName || "your friend",
+                              title: reminder.title,
+                              scheduledAt: reminder.scheduledAt,
+                              tone: reminder.callTone,
+                            })
+                          }
+                          className="rounded-full bg-violet-600 hover:bg-violet-700 text-white px-3 py-1.5 text-xs transition cursor-pointer flex items-center gap-1"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          <span>Send invite</span>
+                        </button>
+                      )}
+
+                      {!isClosed(reminder.status) && reminder.status !== "CALLING" && !reminder.recipientPhone && (
                         <>
                           <button
                             type="button"
@@ -778,7 +866,7 @@ export default function DashboardPage() {
                         </>
                       )}
 
-                      {!isClosed(reminder.status) && reminder.status !== "CALLING" && (
+                      {!isClosed(reminder.status) && reminder.status !== "CALLING" && !reminder.recipientPhone && (
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(reminder)}
@@ -809,6 +897,8 @@ export default function DashboardPage() {
         </div>
       </main>
 
+      {shareInvite && <InviteShareModal invite={shareInvite} onClose={() => setShareInvite(null)} />}
+
       {/* CREATE REMINDER MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/30 backdrop-blur-sm p-4">
@@ -831,6 +921,72 @@ export default function DashboardPage() {
             </div>
 
             <form onSubmit={handleCreateReminder} className="mt-6 space-y-4">
+              {!editingId && (
+                <div role="radiogroup" aria-label="Who gets the call" className="grid grid-cols-2 gap-1 rounded-2xl bg-zinc-100 p-1">
+                  {(["me", "friend"] as const).map((who) => (
+                    <button
+                      key={who}
+                      type="button"
+                      role="radio"
+                      aria-checked={newFor === who}
+                      onClick={() => {
+                        setNewFor(who);
+                        if (who === "friend") {
+                          setNewTone("desimom");
+                          setNewRepeat("NONE");
+                          setNewMaxAttempts((n) => Math.min(n, 2));
+                        } else {
+                          setNewTone(findTone(user?.callTone).id);
+                        }
+                      }}
+                      className={`cursor-pointer rounded-xl px-3 py-2 text-[13px] font-medium transition ${
+                        newFor === who ? "bg-white text-zinc-950 shadow-xs" : "text-zinc-500 hover:text-zinc-800"
+                      }`}
+                    >
+                      {who === "me" ? "Call me" : "Remind a friend"}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {!editingId && newFor === "friend" && (
+                <div className="space-y-3 rounded-2xl border border-violet-100 bg-violet-50/50 p-3.5">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="friend-name" className="block text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
+                        Friend&apos;s name
+                      </label>
+                      <input
+                        id="friend-name"
+                        type="text"
+                        value={friendName}
+                        onChange={(e) => setFriendName(e.target.value)}
+                        placeholder="Priya"
+                        maxLength={60}
+                        className="w-full rounded-2xl border border-zinc-200 bg-white p-3 text-sm text-[#151515] placeholder-neutral-400 focus:outline-none focus:border-neutral-900"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="friend-phone" className="block text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
+                        Their phone
+                      </label>
+                      <input
+                        id="friend-phone"
+                        type="tel"
+                        value={friendPhone}
+                        onChange={(e) => setFriendPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
+                        className="w-full rounded-2xl border border-zinc-200 bg-white p-3 text-sm text-[#151515] placeholder-neutral-400 focus:outline-none focus:border-neutral-900"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[12px] text-violet-900/80">
+                    You&apos;ll get a link to send them. Nothing rings until they tap <strong>Yes, call me</strong>. It
+                    uses your plan, at most two tries.
+                  </p>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
                   Task Title
@@ -901,6 +1057,7 @@ export default function DashboardPage() {
                 </p>
               )}
 
+              {newFor !== "friend" && (
               <div>
                 <label
                   htmlFor="reminder-repeat"
@@ -940,6 +1097,7 @@ export default function DashboardPage() {
                   </p>
                 )}
               </div>
+              )}
 
               {plannedHeldUntil && (
                 <div role="status" className="flex items-start gap-2.5 rounded-2xl bg-amber-50 px-3.5 py-3 text-xs text-amber-900">
@@ -987,6 +1145,16 @@ export default function DashboardPage() {
                 <VoicePicker value={newPersona} onChange={setNewPersona} />
               </div>
 
+              <div>
+                <label className="block text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
+                  Call style
+                </label>
+                <TonePicker value={newTone} onChange={setNewTone} />
+                {newTone === "desimom" && (
+                  <p className="mt-1.5 text-[11px] text-neutral-500">Mummy always uses Naina&apos;s voice.</p>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1.5">
@@ -995,7 +1163,7 @@ export default function DashboardPage() {
                   <input
                     type="number"
                     min={1}
-                    max={5}
+                    max={newFor === "friend" ? 2 : 5}
                     value={newMaxAttempts}
                     onChange={(e) => setNewMaxAttempts(Number(e.target.value))}
                     className="w-full rounded-2xl border border-zinc-200 px-3.5 py-2 text-sm text-[#151515] focus:outline-none focus:border-neutral-900"

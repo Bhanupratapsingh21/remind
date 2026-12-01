@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TONES } from "../vapi/voices";
 
 export const createReminderSchema = z.object({
   title: z.string().min(1, "Title is required").max(200, "Title is too long"),
@@ -8,6 +9,13 @@ export const createReminderSchema = z.object({
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("MEDIUM"),
   notificationChannel: z.enum(["PHONE", "WHATSAPP", "PUSH", "SMS"]).default("PHONE"),
   voicePersona: z.string().optional(),
+  callTone: z.enum(TONES).optional(),
+  friend: z
+    .object({
+      name: z.string().trim().min(1, "Your friend's name is required").max(60),
+      phone: z.string().min(6).max(20),
+    })
+    .optional(),
   repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY"]).optional(),
   retryPolicy: z
     .object({
@@ -24,6 +32,7 @@ export const updateReminderSchema = z.object({
   timezone: z.string().optional(),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
   voicePersona: z.string().optional(),
+  callTone: z.enum(TONES).optional(),
   maxAttempts: z.number().int().min(1).max(10).optional(),
   retryIntervalMinutes: z.number().int().min(1).max(120).optional(),
   repeat: z.enum(["NONE", "DAILY", "WEEKDAYS", "WEEKLY"]).optional(),

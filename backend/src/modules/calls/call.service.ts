@@ -1,6 +1,8 @@
 import prisma from "../../config/db";
 import { ReminderService } from "../reminders/reminder.service";
 import { VapiService } from "../vapi/vapi.service";
+import { SpekoService, isSpekoCallId, toSessionId } from "../speko/speko.service";
+import { FRIEND_MAX_ATTEMPTS, InviteService } from "../invites/invite.service";
 import { SchedulerService } from "../../queues/reminder.queue";
 import { ENV } from "../../config/env";
 import { redisClient } from "../../config/redis";
@@ -8,7 +10,10 @@ import { EmailService } from "../../services/email.service";
 
 /** The phone carrier (Vobiz) or Vapi's telephony refused or broke the call; not the user's fault */
 export function isCarrierFault(reason?: string | null): boolean {
-  return !!reason && /providerfault|sip-\d{3}|sip-outbound|insufficient|trunk/i.test(reason);
+  return (
+    !!reason &&
+    /providerfault|sip-\d{3}|sip-outbound|insufficient|trunk|carrier_rejected|sip_carrier|sip_dial_rejected/i.test(reason)
+  );
 }
 
 /**
@@ -109,8 +114,32 @@ export class CallService {
       return null;
     }
 
+    // Friend reminder: only ever dial a friend who accepted the invite and hasn't blocked Remind.
+    // Every path to the dialler (schedule, retry, snooze, "Call now") passes through here.
+    const isFriend = !!reminder.recipientPhone;
+    if (isFriend) {
+      const blocked = await InviteService.isOptedOut(reminder.recipientPhone!);
+      if (reminder.inviteStatus !== "ACCEPTED" || blocked) {
+        console.warn(
+          `🚫 [CallService] Friend reminder ${reminderId} not dialled (invite ${reminder.inviteStatus}${blocked ? ", number blocked" : ""}).`
+        );
+        await prisma.reminder.update({
+          where: { id: reminderId },
+          data: { status: blocked ? "CANCELLED" : reminder.status === "AWAITING_FRIEND" ? "AWAITING_FRIEND" : "FAILED" },
+        });
+        return null;
+      }
+      // "At most two tries" is a promise to the friend: in-call snoozes and retries all count
+      const placed = await prisma.reminderAttempt.count({ where: { reminderId, vapiCallId: { not: null } } });
+      if (placed >= FRIEND_MAX_ATTEMPTS) {
+        console.warn(`🚫 [CallService] Friend reminder ${reminderId} already called ${placed} times; stopping.`);
+        await prisma.reminder.update({ where: { id: reminderId }, data: { status: "MISSED" } });
+        return null;
+      }
+    }
+
     // Vapi needs E.164 with no spaces; older accounts saved numbers like "+91 98765 43210"
-    const recipientPhone = reminder.user.phone?.replace(/[^\d+]/g, "") || null;
+    const recipientPhone = (isFriend ? reminder.recipientPhone : reminder.user.phone)?.replace(/[^\d+]/g, "") || null;
     if (!recipientPhone) {
       console.error(`[CallService] User ${reminder.userId} has no registered phone number.`);
       await prisma.reminder.update({
@@ -180,10 +209,12 @@ export class CallService {
         `📞 [CallService] Initiating call for reminder "${reminder.title}" to ${recipientPhone} (Attempt #${attemptNumber}, try ${cycleAttempt}/${reminder.maxAttempts})`
       );
 
-      const vapiResponse = await VapiService.createOutboundCall({
+      const provider = SpekoService.isEnabledFor(reminder.userId) ? SpekoService : VapiService;
+      const vapiResponse = await provider.createOutboundCall({
         phoneNumber: recipientPhone,
         userId: reminder.userId,
-        userName: reminder.user.name || "there",
+        userName: (isFriend ? reminder.recipientName : reminder.user.name) || "there",
+        senderName: isFriend ? reminder.user.name?.split(/\s+/)[0] || "your friend" : undefined,
         reminderId: reminder.id,
         title: reminder.title,
         description: reminder.description,
@@ -191,7 +222,7 @@ export class CallService {
         attemptNumber,
         timezone: reminder.timezone || reminder.user.timezone || "Asia/Kolkata",
         voicePersona: reminder.voicePersona || reminder.user.preferredVoice,
-        tone: reminder.user.callTone,
+        tone: reminder.callTone || reminder.user.callTone,
       });
 
       // Update attempt with Vapi call ID
@@ -368,7 +399,7 @@ export class CallService {
    * Reminders stuck in CALLING (webhook lost or never delivered): ask Vapi how the call ended.
    */
   public static async reconcileStuckCalls() {
-    if (VapiService.isMock) return;
+    await InviteService.expireStale().catch((error) => console.error("❌ [Invites] Expiry sweep failed:", error));
 
     const stuck = await prisma.reminder.findMany({
       where: {
@@ -381,6 +412,12 @@ export class CallService {
     for (const reminder of stuck) {
       const attempt = reminder.attempts[0];
       if (!attempt?.vapiCallId || attempt.vapiCallId.startsWith("vapi_sim_")) continue;
+
+      if (isSpekoCallId(attempt.vapiCallId)) {
+        await this.reconcileSpekoCall(attempt.vapiCallId);
+        continue;
+      }
+      if (VapiService.isMock) continue;
 
       try {
         const call = await VapiService.getCall(attempt.vapiCallId);
@@ -410,6 +447,30 @@ export class CallService {
     }
   }
 
+  /** A Speko call whose report never arrived: read the call and close the attempt if it has ended */
+  private static async reconcileSpekoCall(callId: string) {
+    try {
+      const call = await SpekoService.getCall(toSessionId(callId));
+      if (!call.ended_at) return;
+
+      const report = call.report;
+      const status = SpekoService.mapOutcome(report?.outcome, report?.contact ? report.contact === "connected" : undefined);
+      console.log(`🧹 [CallService] Reconciling Speko call ${callId} (${report?.outcome ?? call.status}) -> ${status}`);
+
+      await this.handleCallCompletion({
+        vapiCallId: callId,
+        status,
+        duration: call.duration_seconds ?? 0,
+        transcript: SpekoService.formatTranscript(report?.transcript ?? call.transcript),
+        userResponse: report?.summary,
+        failureReason: status !== "COMPLETED" ? `speko:${report?.outcome ?? call.status}` : undefined,
+        endedAt: new Date(call.ended_at),
+      });
+    } catch (error: any) {
+      console.error(`❌ [CallService] Could not reconcile Speko call ${callId}:`, error.response?.data || error.message);
+    }
+  }
+
   /**
    * Manual retry triggered by user from UI
    */
@@ -423,6 +484,9 @@ export class CallService {
     }
     if (reminder.status === "CALLING") {
       throw new Error("A call for this reminder is already in progress.");
+    }
+    if (reminder.recipientPhone) {
+      throw new Error("Reminders for a friend only call at the time they accepted.");
     }
 
     // Reset status to SCHEDULED and trigger immediately as a fresh retry cycle

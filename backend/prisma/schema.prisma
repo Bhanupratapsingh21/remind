@@ -98,7 +98,7 @@ model Reminder {
   task                 String? // Backward compatibility
   description          String?
   priority             String            @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
-  status               String            @default("SCHEDULED") // SCHEDULED, CALLING, ACKNOWLEDGED, COMPLETED, SNOOZED, MISSED, CANCELLED, FAILED
+  status               String            @default("SCHEDULED") // AWAITING_FRIEND, SCHEDULED, CALLING, ACKNOWLEDGED, COMPLETED, SNOOZED, MISSED, CANCELLED, FAILED
   scheduledAt          DateTime
   timezone             String            @default("Asia/Kolkata")
   notificationChannel  String            @default("PHONE") // PHONE, WHATSAPP, PUSH, SMS
@@ -111,6 +111,14 @@ model Reminder {
   repeat               String?
   repeatTime           String?
   repeatWeekday        Int?
+  // Call style for this reminder (null = the user's callTone)
+  callTone             String?
+  // Friend reminder: Remind calls recipientPhone on the user's behalf, only after the friend accepts the invite
+  recipientName        String?
+  recipientPhone       String?
+  inviteToken          String?
+  inviteStatus         String? // PENDING | ACCEPTED | DECLINED | EXPIRED
+  inviteRespondedAt    DateTime?
   // Soft delete: hidden from the dashboard, but call history and the daily-call cap keep counting it
   deletedAt            DateTime?
   attempts             ReminderAttempt[]
@@ -120,6 +128,8 @@ model Reminder {
 
   @@index([userId, scheduledAt])
   @@index([userId, status])
+  @@index([inviteToken])
+  @@index([recipientPhone])
   @@map("reminders")
 }
 
@@ -144,6 +154,15 @@ model ReminderAttempt {
   @@index([reminderId])
   @@index([vapiCallId])
   @@map("reminder_attempts")
+}
+
+/** Numbers that asked never to get friend-sent Remind calls */
+model PhoneOptOut {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  phone     String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("phone_opt_outs")
 }
 
 model CallLog {

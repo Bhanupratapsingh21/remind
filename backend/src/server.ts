@@ -6,6 +6,7 @@ import { redisClient } from "./config/redis";
 import { startReminderWorker, stopReminderWorker } from "./workers/reminder.worker";
 import { SchedulerService } from "./queues/reminder.queue";
 import { VapiService } from "./modules/vapi/vapi.service";
+import { SpekoService } from "./modules/speko/speko.service";
 
 // Refuse to boot a production server whose config cannot place or track calls
 if (ENV.NODE_ENV === "production") {
@@ -31,6 +32,7 @@ SchedulerService.scheduleCallReconciliation().catch((err) =>
 
 // Confirm the Vapi key, phone number (and its telephony provider) and assistant before the first call
 VapiService.verifySetup();
+SpekoService.verifySetup().catch((error) => console.error("❌ [Speko] Setup check crashed:", error));
 BillingService.verifySetup().catch((error) => console.error("❌ [Billing] Setup check crashed:", error));
 
 const server = app.listen(ENV.PORT, () => {

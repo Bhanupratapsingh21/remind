@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 const REFERRAL_OPTIONS = [
+  { id: "Friend invite", label: "A friend sent me a Remind call" },
   { id: "X", label: "X / Twitter", badge: "Popular" },
   { id: "Instagram", label: "Instagram" },
   { id: "Friends & Family", label: "Friends & Family" },
@@ -29,6 +30,14 @@ const REFERRAL_OPTIONS = [
   { id: "ChatGPT / AI", label: "ChatGPT or AI Tools" },
   { id: "Other", label: "Other / Word of Mouth" },
 ];
+
+function storedReferral(): string | null {
+  try {
+    return localStorage.getItem("remind_ref");
+  } catch {
+    return null;
+  }
+}
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -76,7 +85,8 @@ export default function OnboardingPage() {
 
     try {
       const res = await api.post("/auth/onboard", {
-        referralSource: referralSource || "Other",
+        // Arriving through a friend's invite link (invite/[token] stores it) is recorded as that, so the loop is measurable
+        referralSource: storedReferral() === "Friend invite" ? "Friend invite" : referralSource || "Other",
         phone: fullPhone,
         timezone,
         preferredVoice,
