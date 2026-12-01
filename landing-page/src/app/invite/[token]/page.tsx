@@ -120,7 +120,9 @@ export default function InvitePage() {
               <span className="text-zinc-500">Who calls:</span> an AI voice in the{" "}
               <span className="font-medium text-zinc-950">{invite.toneLabel}</span> style
             </p>
-            <p className="font-serif italic text-zinc-600">“{findTone(invite.tone).example}”</p>
+            <p className="font-serif italic text-zinc-600">
+              “{findTone(invite.tone).example.replace("Aarav", invite.friendName)}”
+            </p>
             <p className="text-[12px] text-zinc-500">
               To {invite.maskedPhone}. At most two tries. {invite.senderName} can see a summary of the call.
             </p>
