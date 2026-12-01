@@ -85,8 +85,8 @@ export default function OnboardingPage() {
 
     try {
       const res = await api.post("/auth/onboard", {
-        // Someone who came from a friend's invite link (invite/[token] stores it) counts as that if they skip the question
-        referralSource: referralSource || storedReferral() || "Other",
+        // Arriving through a friend's invite link (invite/[token] stores it) is recorded as that, so the loop is measurable
+        referralSource: storedReferral() === "Friend invite" ? "Friend invite" : referralSource || "Other",
         phone: fullPhone,
         timezone,
         preferredVoice,

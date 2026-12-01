@@ -124,7 +124,7 @@ export default function InvitePage() {
               “{findTone(invite.tone).example.replace("Aarav", invite.friendName)}”
             </p>
             <p className="text-[12px] text-zinc-500">
-              To {invite.maskedPhone}. At most two tries. {invite.senderName} can see a summary of the call.
+              To {invite.maskedPhone}. At most two tries. {invite.senderName} can see what was said on the call.
             </p>
           </div>
 

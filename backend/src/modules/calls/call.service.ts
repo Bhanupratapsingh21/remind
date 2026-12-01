@@ -2,7 +2,7 @@ import prisma from "../../config/db";
 import { ReminderService } from "../reminders/reminder.service";
 import { VapiService } from "../vapi/vapi.service";
 import { SpekoService, isSpekoCallId, toSessionId } from "../speko/speko.service";
-import { InviteService } from "../invites/invite.service";
+import { FRIEND_MAX_ATTEMPTS, InviteService } from "../invites/invite.service";
 import { SchedulerService } from "../../queues/reminder.queue";
 import { ENV } from "../../config/env";
 import { redisClient } from "../../config/redis";
@@ -127,6 +127,13 @@ export class CallService {
           where: { id: reminderId },
           data: { status: blocked ? "CANCELLED" : reminder.status === "AWAITING_FRIEND" ? "AWAITING_FRIEND" : "FAILED" },
         });
+        return null;
+      }
+      // "At most two tries" is a promise to the friend: in-call snoozes and retries all count
+      const placed = await prisma.reminderAttempt.count({ where: { reminderId, vapiCallId: { not: null } } });
+      if (placed >= FRIEND_MAX_ATTEMPTS) {
+        console.warn(`🚫 [CallService] Friend reminder ${reminderId} already called ${placed} times; stopping.`);
+        await prisma.reminder.update({ where: { id: reminderId }, data: { status: "MISSED" } });
         return null;
       }
     }
