@@ -20,6 +20,16 @@ export const isSpekoCallId = (id?: string | null): boolean => !!id && id.startsW
 export const toSpekoCallId = (sessionId: string) => `${SPEKO_CALL_PREFIX}${sessionId}`;
 export const toSessionId = (callId: string) => callId.slice(SPEKO_CALL_PREFIX.length);
 
+/** TTS model per voice provider, as Speko's voice catalog (GET /v1/tts/voices, use_with.model) lists them */
+const TTS_MODELS: Record<string, string> = {
+  cartesia: "sonic-3.5",
+  elevenlabs: "eleven_v3_conversational",
+  azure: "MAI-Voice-2.1",
+  smallest: "lightning_v3.1_pro",
+  google: "gemini-3.8-flash-lite-tts",
+  openai: "gpt-4o-mini-tts",
+};
+
 /** Same hard cap as the Vapi calls: a forgotten line must not bill for long */
 const MAX_CALL_SECONDS = 240;
 
@@ -55,6 +65,19 @@ export class SpekoService {
   }
 
   /** Speko voice for a call style: Desi Mom can have her own voice (SPEKO_DESIMOM_VOICE) */
+  /**
+   * Voice fields for a dial. Speko only speaks with a voice whose provider is allowed in
+   * constraints.allowedProviders.tts ("<provider>:<model>"), so a catalog voice like
+   * "cartesia:<id>" also pins its provider's model. Models are the ones the voice catalog lists.
+   */
+  public static voiceParams(tone?: string | null): Pick<VoiceDialParams, "voice" | "constraints"> {
+    const voice = this.voiceFor(tone);
+    if (!voice) return {};
+    const provider = voice.split(":")[0];
+    const model = ENV.SPEKO_TTS_MODEL || TTS_MODELS[provider];
+    return model ? { voice, constraints: { allowedProviders: { tts: [`${provider}:${model}`] } } } : { voice };
+  }
+
   public static voiceFor(tone?: string | null): string {
     return (resolveTone(tone) === "desimom" && ENV.SPEKO_DESIMOM_VOICE) || ENV.SPEKO_VOICE;
   }
@@ -83,7 +106,7 @@ export class SpekoService {
         attemptNumber: params.attemptNumber,
       },
       ...(ENV.SPEKO_FROM_NUMBER ? { from: ENV.SPEKO_FROM_NUMBER } : {}),
-      ...(this.voiceFor(tone) ? { voice: this.voiceFor(tone) } : {}),
+      ...this.voiceParams(tone),
     };
 
     try {
